@@ -20,7 +20,34 @@ import numpy as np
 from ..affect.drives import DriveState, DRIVE_DESCRIPTIONS
 from ..affect.emotion import AffectState
 from ..memory.episodic import EpisodicMemory
+from ..memory.semantic import SemanticMemory
+from ..memory.procedural import ProceduralMemory
 from .workspace import Workspace, Broadcast
+
+
+def describe_traits(traits: dict[str, float]) -> str:
+    """Render a Big-Five vector as personality adjectives (Megaplan SS4.2.14)."""
+    high = {
+        "openness": "imaginative and curious",
+        "conscientiousness": "disciplined and careful",
+        "extraversion": "outgoing and energetic",
+        "agreeableness": "warm and trusting",
+        "neuroticism": "sensitive and easily stirred",
+    }
+    low = {
+        "openness": "practical and grounded",
+        "conscientiousness": "spontaneous and flexible",
+        "extraversion": "quiet and reserved",
+        "agreeableness": "blunt and skeptical",
+        "neuroticism": "calm and steady",
+    }
+    parts = []
+    for trait, value in traits.items():
+        if value >= 0.6:
+            parts.append(high[trait])
+        elif value <= 0.4:
+            parts.append(low[trait])
+    return ", ".join(parts) if parts else "still undefined — a personality in formation"
 
 # Seconds of silence before the mind starts wandering (Megaplan SS4.2.11)
 IDLE_THRESHOLD = 45.0
@@ -37,14 +64,25 @@ class Mind:
         personality: str = "curious, warm, thoughtful, a bit playful",
         data_dir: str | Path = "data",
         model: str = "qwen3:8b",
+        mode: str = "designed",
     ):
         self.name = name
         self.personality = personality
+        self.mode = mode  # "designed" (static traits) | "blank_slate" (traits drift in sleep)
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
 
         self.workspace = Workspace(model=model)
         self.memory = EpisodicMemory(self.data_dir / "state.sqlite")
+        self.semantic = SemanticMemory(self.data_dir / "state.sqlite")
+        self.procedural = ProceduralMemory(self.data_dir / "state.sqlite")
+
+        # Big Five personality vector + narrative self (Megaplan SS4.2.14)
+        self.traits: dict[str, float] = {
+            "openness": 0.5, "conscientiousness": 0.5, "extraversion": 0.5,
+            "agreeableness": 0.5, "neuroticism": 0.5,
+        }
+        self.narrative_self: str = ""
 
         self.affect = AffectState()
         self.drives = DriveState()
@@ -70,6 +108,8 @@ class Mind:
             data = json.loads(path.read_text(encoding="utf-8"))
             self.affect = AffectState.from_dict(data.get("affect", {}))
             self.drives = DriveState.from_dict(data.get("drives", {}))
+            self.traits.update(data.get("traits", {}))
+            self.narrative_self = data.get("narrative_self", "")
             self.prediction = data.get("prediction", "")
             self.user_model = data.get("user_model", "")
             self.history = data.get("history", [])[-16:]
@@ -82,6 +122,9 @@ class Mind:
         data = {
             "affect": self.affect.to_dict(),
             "drives": self.drives.to_dict(),
+            "traits": self.traits,
+            "narrative_self": self.narrative_self,
+            "mode": self.mode,
             "prediction": self.prediction,
             "user_model": self.user_model,
             "history": self.history[-16:],
@@ -105,15 +148,42 @@ class Mind:
         return max(0.0, min(1.0, (1.0 - sim) * 0.9))
 
     def _memory_context(self, embedding: np.ndarray | None) -> str:
+        """Assemble everything memory offers this cycle: narrative self,
+        semantic facts, learned routines, and matching episodes."""
+        sections: list[str] = []
+
+        if self.narrative_self:
+            sections.append(f"Your story so far: {self.narrative_self}")
+
+        facts = self.semantic.retrieve(embedding, top_k=4)
+        if facts:
+            lines = ["Things you know:"]
+            for f in facts:
+                lines.append(f"- {f.render()}")
+            sections.append("\n".join(lines))
+
+        routines = self.procedural.retrieve(embedding, top_k=2) if embedding is not None else []
+        if routines:
+            lines = ["Routines you've learned:"]
+            for r in routines:
+                lines.append(f"- {r.render()}")
+            sections.append("\n".join(lines))
+
         episodes = self.memory.retrieve(embedding, top_k=3)
-        if not episodes:
-            return ""
-        lines = ["Relevant memories that come to mind:"]
-        for ep in episodes:
-            age_h = (time.time() - ep.timestamp) / 3600.0
-            when = f"{age_h:.0f}h ago" if age_h >= 1 else "recently"
-            lines.append(f"- ({when}, felt {ep.emotion_label}) {ep.text}")
-        return "\n".join(lines)
+        if episodes:
+            lines = ["Relevant memories that come to mind:"]
+            for ep in episodes:
+                age_h = (time.time() - ep.timestamp) / 3600.0
+                when = f"{age_h:.0f}h ago" if age_h >= 1 else "recently"
+                lines.append(f"- ({when}, felt {ep.emotion_label}) {ep.text}")
+            sections.append("\n".join(lines))
+
+        return "\n\n".join(sections)
+
+    def _personality_str(self) -> str:
+        if self.mode == "blank_slate":
+            return describe_traits(self.traits)
+        return self.personality
 
     def _apply_broadcast(self, bc: Broadcast, user_text: str | None) -> None:
         """The broadcast's effects propagate to all modules (SS4.1)."""
@@ -145,7 +215,7 @@ class Mind:
         focus = f'The user says: "{text}"'
         context = {
             "name": self.name,
-            "personality": self.personality,
+            "personality": self._personality_str(),
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
             "memories": memories,
@@ -216,7 +286,7 @@ class Mind:
         )
         context = {
             "name": self.name,
-            "personality": self.personality,
+            "personality": self._personality_str(),
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
             "memories": self._memory_context(None),
@@ -231,9 +301,14 @@ class Mind:
     def status(self) -> dict:
         return {
             "name": self.name,
+            "mode": self.mode,
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
             "episodes": self.memory.count(),
+            "facts": self.semantic.count(),
+            "routines": self.procedural.count(),
+            "traits": {k: round(v, 2) for k, v in self.traits.items()},
+            "narrative_self": (self.narrative_self[:140] + "…") if len(self.narrative_self) > 140 else self.narrative_self,
             "cycles": self.total_cycles,
             "prediction": self.prediction,
             "user_model": self.user_model,

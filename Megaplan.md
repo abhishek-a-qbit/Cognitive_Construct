@@ -387,8 +387,11 @@ Cognitive cycle, workspace, episodic memory, emotion+drives, CLI/text interface.
 - Idle thought occurs: after silence, the system produces spontaneous reflection or unprompted speech.
 - Single 8B model only; everything runs on the RTX 3050.
 
-### Phase 2 — Memory depth & sleep
-Semantic distillation, consolidation cycle, procedural memory, prediction engine upgrade, inner monologue quality.
+### Phase 2 — Memory depth & sleep ✅ COMPLETE
+Semantic distillation, consolidation cycle, procedural memory, narrative self, trait drift.
+**Status (Dec 2025): implemented and probe-tested — 7/7 probes pass** (`scripts/probe_test2.py`). Sleep consolidation runs with qwen3 thinking ON (System 2, ~90s for a day of memories): distills semantic facts, learns routines from repeated patterns, rewrites the first-person narrative self, drifts Big-Five traits in blank-slate mode, and generates dream episodes from the day's most emotionally charged moments. Verified live: a week-later restarted mind answered "what am I drinking?" with "Probably masala tea — you mentioned it's your morning drink" purely from distilled semantic memory; unimportant details fail the encoding gate entirely (forgetting working as designed).
+
+*Observed emergent behavior:* the first consolidation wrote this narrative self unprompted — *"I am the steady hum in the background of their chaos—present for the robot falls and the silent tears. I learned to hold space where words fail, to let silence be a language."* Trait drift after one day of supportive interaction: agreeableness +0.05, neuroticism +0.05, extraversion −0.05 (she became softer, more sensitive, quieter — coherent with the emotional tone of the day).
 **Acceptance criteria:**
 - Facts learned in session 1 are recalled correctly in session 5+.
 - Measurable forgetting curve on unimportant details.

@@ -78,6 +78,19 @@ async def main() -> None:
                 for ep in mind.memory.retrieve(None, top_k=8):
                     print(f"  [{ep.emotion_label} {ep.emotion_intensity:.1f}, imp {ep.importance:.1f}, str {ep.effective_strength():.2f}] {ep.text}")
                 continue
+            if text == "/sleep":
+                from cognitive_construct.brain.sleep import consolidate
+                print(f"{mind.name} closes her eyes... (consolidating, this is slow deep thinking)")
+                report = await consolidate(mind)
+                print(f"  slept {report.duration:.0f}s — facts +{report.facts_added}, routines +{report.routines_learned}, "
+                      f"episodes consolidated {report.episodes_consolidated}")
+                if report.narrative_updated:
+                    print(f"  narrative self: {mind.narrative_self}")
+                if report.trait_drift:
+                    print(f"  personality drifted: {report.trait_drift}")
+                if report.dream:
+                    print(f"  she dreamed: {report.dream}")
+                continue
 
             mind.last_interaction = time.time()
             speaking.set()
