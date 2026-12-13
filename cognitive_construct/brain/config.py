@@ -16,7 +16,7 @@ import yaml
 
 @dataclass
 class ModelConfig:
-    workspace_model: str = "llama3.1:8b-instruct-q4_K_M"
+    workspace_model: str = "qwen3:8b"
     embedding_model: str = "nomic-embed-text"
     ollama_host: str = "http://localhost:11434"
 

@@ -96,13 +96,28 @@ The human brain is never idle: the **default mode network** (Raichle 2001) produ
 3. **Optional small specialists:** 1B–3B models can run partially on CPU/iGPU for non-critical background tasks (memory-write gating, tagging). *Tuning knob, not requirement.*
 4. **Embeddings:** a small embedding model (e.g., `nomic-embed-text`, ~270MB) can stay resident alongside the 8B.
 
-### 3.2 Candidate models (benchmark in Phase 1, config-driven)
+### 3.2 Models — selected: `qwen3:8b`
 
-| Role | Candidates |
+**Decision (Dec 2025, benchmarked on target hardware):** the workspace model is **`qwen3:8b`** (Q4_K_M, 5.2GB, 8.2B params, 40k context), already installed on the dev machine.
+
+| Role | Model |
 |---|---|
-| Workspace (8B) | `llama3.1:8b-instruct-q4_K_M`, `qwen2.5:7b-instruct-q4_K_M`, `mistral:7b-instruct-q4_K_M` |
+| Workspace (8B) | **`qwen3:8b`** (selected) — fallbacks if needed: `qwen2.5:7b-instruct-q4_K_M`, `llama3.1:8b-instruct-q4_K_M` |
 | Embeddings | `nomic-embed-text` |
 | Optional small specialist | `qwen2.5:3b`, `llama3.2:3b` (CPU/offload) |
+
+**Measured performance (RTX 3050 6GB laptop, warm model):**
+
+| Condition | First token | Total (1-sentence reply) |
+|---|---|---|
+| Cold start (model load) | ~9 s | ~17 s |
+| Warm, thinking ON | 0.49 s | **25 s** — unacceptable interactively |
+| Warm, thinking OFF | **0.20 s** | **0.33 s** — well within budget |
+
+**Design consequences:**
+
+1. **Thinking mode is a per-job flag.** Qwen3 is a hybrid reasoning model; `think` defaults to on and is catastrophic for interactive latency. Workspace jobs carry `think: false` for interactive cycles (user responses, quick appraisal) and `think: true` for offline deliberative cycles (sleep consolidation, deep reflection). This maps onto the System 1 / System 2 distinction (Kahneman) — fast reactive cognition vs. slow deliberative cognition.
+2. **The model must stay resident.** Cold load costs ~9 s. Ollama keep-alive must be set high (`keep_alive: -1` or long duration) and a warmup ping issued at startup; VRAM contention from other apps is an operational risk.
 
 ### 3.3 Latency budget (perceived response time target: < 3 s)
 

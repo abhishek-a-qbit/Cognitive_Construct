@@ -4,7 +4,7 @@ Usage:
     python scripts/ollama_smoke.py [model]
 
 Requires Ollama running locally (https://ollama.com) with the model pulled, e.g.:
-    ollama pull llama3.1:8b-instruct-q4_K_M
+    ollama pull qwen3:8b
 """
 
 import sys
@@ -14,7 +14,7 @@ import ollama
 
 
 def main() -> int:
-    model = sys.argv[1] if len(sys.argv) > 1 else "llama3.1:8b-instruct-q4_K_M"
+    model = sys.argv[1] if len(sys.argv) > 1 else "qwen3:8b"
     print(f"Smoke test: model={model}")
 
     try:
