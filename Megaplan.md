@@ -375,8 +375,11 @@ Megaplan.md         # this document — the north star
 Repo layout, dependency pins, Ollama connectivity smoke test.
 **Acceptance:** `scripts/ollama_smoke.py` round-trips a generation against local Ollama.
 
-### Phase 1 — Text mind (the vertical slice)
+### Phase 1 — Text mind (the vertical slice) ✅ COMPLETE
 Cognitive cycle, workspace, episodic memory, emotion+drives, CLI/text interface. No voice, no avatar.
+**Status (Dec 2025): implemented and probe-tested — 7/7 behavioral probes pass** (`scripts/probe_test.py`): coherent conversation, important-event encoding, selective memory gate, insult-driven affect shift, cross-restart persistence, emotional recall of earlier sessions, idle inner monologue. Verified live: the mind recalled a user's bereavement from an earlier session unprompted, and its idle thoughts returned to it — emotionally charged memories dominate the wandering mind, as designed.
+
+*Known Phase-1 limitations:* memory gate is soft because importance is LLM-judged (small talk sometimes encodes); persona occasionally drifts toward "helpful assistant" under hostility rather than staying hurt like a person; attention arbitration is simplified (user input always wins) pending more candidate sources.
 **Acceptance criteria:**
 - Multi-turn conversation with full continuity across restarts (memory persists).
 - Mood state visibly affects tone; insults vs. praise produce different durable affect trajectories.
