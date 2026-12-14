@@ -88,9 +88,14 @@ body {
   flex-shrink: 0;
 }
 
-#avatar {
-  width: 200px;
-  height: 200px;
+#avatar-stage {
+  width: 320px;
+  height: 300px;
+  position: relative;
+}
+#avatar-stage canvas {
+  position: absolute;
+  inset: 0;
 }
 
 #mic-row {

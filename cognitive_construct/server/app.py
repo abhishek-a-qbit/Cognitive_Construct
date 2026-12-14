@@ -36,8 +36,8 @@ _stt = None
 def get_tts():
     global _tts
     if _tts is None:
-        from cognitive_construct.voice.tts.piper_engine import PiperTTS
-        _tts = PiperTTS()
+        from cognitive_construct.voice.tts.kokoro_engine import KokoroTTS
+        _tts = KokoroTTS()
     return _tts
 
 
