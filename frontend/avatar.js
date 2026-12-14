@@ -1,19 +1,20 @@
 /* Live2D anime avatar — real Japanese character animation.
  *
- * Model: Hiyori (Live2D Inc. sample, Cubism 4) rendered via pixi-live2d-display.
+ * Model: Haru, receptionist version (Live2D Inc. sample) — an adult professional
+ * woman. Rendered via pixi-live2d-display.
  * Lip-sync: Rhubarb visemes → mouth rig. Rigs differ per model:
- *   - Hiyori: standard ParamMouthOpenY (openness) + ParamMouthForm (wide↔rounded)
+ *   - Haru/Hiyori: standard ParamMouthOpenY (openness) + ParamMouthForm (wide↔rounded)
  *   - Mao:    vowel params ParamA/I/E/U (kept as a one-line swap below)
  * Writes happen in afterMotionUpdate so idle motion can't overwrite them.
- * Emotion: Hiyori has no expression files, so affect is parametric —
+ * Emotion: Haru has no expression files, so affect is parametric —
  *   ParamEyeLSmile/EyeRSmile (joy), ParamCheek (blush), ParamMouthForm bias.
  * Gaze follows the mouse automatically (pixi-live2d-display default).
  * Idle motion plays continuously — she breathes, sways, lives.
  */
 
 const Avatar = (() => {
-  const MODEL_PATH = '/static/models/Hiyori/Hiyori.model3.json';
-  const RIG = 'standard'; // 'standard' (Hiyori) | 'vowel' (Mao)
+  const MODEL_PATH = '/static/models/Haru/haru_greeter_t05.model3.json';
+  const RIG = 'standard'; // 'standard' (Haru/Hiyori) | 'vowel' (Mao)
   let model = null;
   let mouthOpen = 0;
   let mouthTarget = 0;
@@ -54,8 +55,18 @@ const Avatar = (() => {
     model.y = ch * 0.45 + scaledH * 0.38;
     app.stage.addChild(model);
 
-    // continuous idle motion — breathing, hair physics, life
-    try { model.motion('Idle'); } catch (e) {}
+    // Haru's motions all live in the unnamed '' group (27 greeting gestures —
+    // bows, tilts, waves). Breathing and blinking are automatic (CubismBreath /
+    // EyeBlink are wired by the framework), so gestures are layered on top as
+    // occasional life: a random one every so often, like a real person shifting.
+    let motionIndex = 0;
+    const playGesture = () => {
+      try { model.motion('', Math.floor(Math.random() * 27)); } catch (e) {
+        try { model.motion('', motionIndex++ % 27); } catch (e2) {}
+      }
+    };
+    setTimeout(playGesture, 1500); // a hello gesture shortly after she appears
+    setInterval(() => { if (Math.random() < 0.55) playGesture(); }, 26000);
 
     const vowelCur = { a: 0, i: 0, e: 0, o: 0 };
     const stdCur = { open: 0, form: 0 };
