@@ -62,13 +62,17 @@ const Avatar = (() => {
     // continuous idle motion — breathing, hair physics, life
     try { model.motion('Idle'); } catch (e) {}
 
-    // lip-sync tick: ease mouth toward target
-    app.ticker.add(() => {
+    // lip-sync: Mao's rig has no ParamMouthOpenY — her mouth is driven by
+    // vowel params (ParamA = open "ah"). And writes must happen after the
+    // motion system updates each frame, or idle motion overwrites them.
+    model.internalModel.on('afterMotionUpdate', () => {
       mouthOpen += (mouthTarget - mouthOpen) * 0.5;
       try {
-        model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', mouthOpen);
-        // formants-ish: wide vowel shape scales with openness a touch
-        model.internalModel.coreModel.setParameterValueById('ParamMouthForm', 0.3);
+        const core = model.internalModel.coreModel;
+        core.setParameterValueById('ParamA', mouthOpen);
+        // subtle vowel variation so speech doesn't look like a single shape
+        core.setParameterValueById('ParamI', mouthOpen * 0.25 * (0.5 + 0.5 * Math.sin(performance.now() / 90)));
+        core.setParameterValueById('ParamE', mouthOpen * 0.15 * (0.5 + 0.5 * Math.sin(performance.now() / 130 + 2)));
       } catch (e) {}
     });
 
