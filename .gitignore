@@ -14,8 +14,8 @@ data/
 *.sqlite-journal
 episodes.vec/
 
-# Models
-models/
+# TTS/STT model weights (root-level only)
+/models/
 *.gguf
 *.bin
 
