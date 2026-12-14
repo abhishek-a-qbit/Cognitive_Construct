@@ -27,18 +27,25 @@
       <h2>her story</h2>
       <div id="state-narrative" class="state-line narrative dim">—</div>
     </div>
-    <button id="sleep-btn" title=" consolidate memories (slow, deep thinking)">let her sleep</button>
+    <button id="sleep-btn" title="consolidate memories (slow, deep thinking)">let her sleep</button>
   </aside>
 
-  <main id="chat-panel">
+  <main id="stage-panel">
+    <div id="avatar-wrap">
+      <canvas id="avatar" width="420" height="420"></canvas>
+      <div id="mic-row">
+        <button id="mic-btn" title="toggle microphone">🎙 speak to her</button>
+        <span id="mic-status" class="dim"></span>
+      </div>
+    </div>
     <div id="messages"></div>
     <div id="thinking" class="hidden"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
     <form id="input-form">
-      <input id="input" type="text" placeholder="say something to her…" autocomplete="off" autofocus>
+      <input id="input" type="text" placeholder="or type something…" autocomplete="off" autofocus>
     </form>
-    <div id="hint">she can hear your silence too — leave her alone and watch her mind wander</div>
   </main>
 </div>
+<script src="/static/avatar.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

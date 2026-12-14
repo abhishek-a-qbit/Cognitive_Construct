@@ -28,6 +28,26 @@ PORT = 8741
 app = FastAPI(title="Cognitive Construct")
 mind = Mind(name="Ada", data_dir="data")
 
+# Voice engines are loaded lazily on first use — they cost RAM/VRAM even when idle
+_tts = None
+_stt = None
+
+
+def get_tts():
+    global _tts
+    if _tts is None:
+        from cognitive_construct.voice.tts.piper_engine import PiperTTS
+        _tts = PiperTTS()
+    return _tts
+
+
+def get_stt():
+    global _stt
+    if _stt is None:
+        from cognitive_construct.voice.stt.whisper_engine import WhisperSTT
+        _stt = WhisperSTT(model_size="base", device="cpu")
+    return _stt
+
 
 @app.get("/")
 async def index():
@@ -59,6 +79,28 @@ async def idle_loop(ws: WebSocket):
         pass
 
 
+async def respond(ws: WebSocket, text: str, lock: asyncio.Lock, voice: bool):
+    """One full cognitive cycle + optional speech synthesis, streamed to client."""
+    mind.last_interaction = time.time()
+    async with lock:
+        bc = await mind.perceive(text)
+    await ws.send_json({
+        "type": "say",
+        "say": bc.say,
+        "inner": bc.inner_thought,
+        "latency": round(bc.latency, 1),
+        "expression": bc.expression,
+    })
+    if voice and bc.say:
+        wav = await asyncio.to_thread(
+            get_tts().synthesize, bc.say,
+            mind.affect.valence, mind.affect.arousal,
+        )
+        if wav:
+            await ws.send_bytes(wav)
+    await ws.send_json({"type": "state", "state": mind.status()})
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     await ws.accept()
@@ -69,24 +111,32 @@ async def websocket_endpoint(ws: WebSocket):
 
     try:
         while True:
-            msg = json.loads(await ws.receive_text())
+            packet = await ws.receive()
+
+            # Binary frame = a complete utterance of 16kHz mono int16 PCM
+            if packet.get("bytes") is not None:
+                pcm = packet["bytes"]
+                await ws.send_json({"type": "hearing"})
+                try:
+                    text = await asyncio.to_thread(get_stt().transcribe_pcm16_bytes, pcm)
+                except Exception as exc:
+                    await ws.send_json({"type": "stt_error", "error": str(exc)})
+                    continue
+                await ws.send_json({"type": "heard", "text": text})
+                if text.strip():
+                    await respond(ws, text, lock, voice=True)
+                continue
+
+            if packet.get("text") is None:
+                continue
+            msg = json.loads(packet["text"])
             mtype = msg.get("type")
 
             if mtype == "message":
                 text = str(msg.get("text", "")).strip()
                 if not text:
                     continue
-                mind.last_interaction = time.time()
-                async with lock:
-                    bc = await mind.perceive(text)
-                await ws.send_json({
-                    "type": "say",
-                    "say": bc.say,
-                    "inner": bc.inner_thought,
-                    "latency": round(bc.latency, 1),
-                    "expression": bc.expression,
-                })
-                await ws.send_json({"type": "state", "state": mind.status()})
+                await respond(ws, text, lock, voice=True)
 
             elif mtype == "sleep":
                 await ws.send_json({"type": "sleeping"})

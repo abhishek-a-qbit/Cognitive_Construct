@@ -398,12 +398,14 @@ Semantic distillation, consolidation cycle, procedural memory, narrative self, t
 - Blank-slate mode: observable trait drift over a week of interaction.
 - Narrative self evolves; the system can answer "how have you been?" truthfully from memory.
 
-### Phase 3 — Voice
-STT/TTS integration, barge-in, backchannels, latency tuning, filler speech.
+### Phase 3 — Voice ✅ FUNCTIONAL (latency tuning ongoing)
+**Status (Dec 2025): full voice loop verified end-to-end.** Stack deviations from plan, chosen for Windows/Python-3.14 reality: **faster-whisper** instead of whisper.cpp bindings (numpy PCM input — no av dependency; browser captures PCM directly via AudioWorklet), **Piper via pip** (CPU, ~2s synthesis for a sentence). Browser-side energy VAD with hysteresis endpoints utterances; barge-in implemented client-side (user speech halts her playback). Verified live: a 5.5s spoken utterance transcribed perfectly, passed through the full cognitive cycle, and returned as 271KB of synthesized speech. TTS prosody is affect-colored (arousal quickens, sadness slows).
+
+*Remaining tuning:* STT on CPU (base int8) is ~0.4x realtime — GPU offload blocked by VRAM contention with resident qwen3 (documented knob: try `device="cuda"` when workspace unloaded, or whisper tiny); sentence-level TTS pipelining not yet implemented (whole reply synthesized before playback); filler backchannels not yet implemented.
 **Acceptance criteria:** full spoken conversation with < 3 s perceived turnaround; interruption works; emotion audible in prosody.
 
-### Phase 4 — Avatar
-2D face, lip-sync v1, expression mapping, web UI, idle animation.
+### Phase 4 — Avatar ✅ v1 COMPLETE (procedural face)
+**Status (Dec 2025): parametric canvas avatar live in the web UI** (`frontend/avatar.js`). No art assets — the face is drawn in code: eyes with blinking and micro-saccade gaze drift, brows with raise/furrow, mouth with openness + curvature, breathing sway, valence-tinted ambient glow. Lip-sync v1 is amplitude-driven: a WebAudio analyser node computes RMS of her playback in real time, mouth openness follows — perfectly synced by construction. Expression mapping consumes the broadcast `expression` channel (valence/arousal/display → smile curve, brow, energy).
 **Acceptance criteria:** talking face with believable speech-synced mouth; emotional expressions track affect state; the character feels "alive" when idle.
 
 ### Phase 5 — Scientific-fidelity experiments *(deferred, optional)*

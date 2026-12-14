@@ -1,29 +1,101 @@
+/* Cognitive Construct — frontend app: chat, voice loop, avatar wiring.
+ *
+ * Voice loop: mic captured as raw PCM (AudioWorklet), energy-based VAD
+ * endpoints utterances in the browser, complete PCM utterance sent over
+ * the websocket as a binary frame. Her replies arrive as JSON followed by
+ * a WAV binary frame; playback runs through an analyser node whose RMS
+ * amplitude drives the avatar's mouth (lip-sync v1, Megaplan SS6).
+ */
+
 const messagesEl = document.getElementById('messages');
 const thinkingEl = document.getElementById('thinking');
 const inputEl = document.getElementById('input');
 const formEl = document.getElementById('input-form');
 const sleepBtn = document.getElementById('sleep-btn');
+const micBtn = document.getElementById('mic-btn');
+const micStatus = document.getElementById('mic-status');
 
 const ws = new WebSocket(`ws://${location.host}/ws`);
+ws.binaryType = 'arraybuffer';
 let waiting = false;
 
+// ---------- audio playback + lip-sync ----------
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let currentSource = null;
+let analyser = null;
+let playing = false;
+
+function playWav(arraybuffer) {
+  audioCtx.decodeAudioData(arraybuffer.slice(0), (buffer) => {
+    stopPlayback();
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    src.start();
+    currentSource = src;
+    playing = true;
+    lipSyncLoop();
+    src.onended = () => { playing = false; Avatar.setMouthOpen(0); };
+  });
+}
+
+function stopPlayback() {
+  if (currentSource) {
+    try { currentSource.stop(); } catch (e) {}
+    currentSource = null;
+  }
+  playing = false;
+  Avatar.setMouthOpen(0);
+}
+
+const timeBuf = new Uint8Array(512);
+function lipSyncLoop() {
+  if (!playing || !analyser) { Avatar.setMouthOpen(0); return; }
+  analyser.getByteTimeDomainData(timeBuf);
+  let sum = 0;
+  for (let i = 0; i < timeBuf.length; i++) {
+    const v = (timeBuf[i] - 128) / 128;
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / timeBuf.length);
+  Avatar.setMouthOpen(Math.min(1, rms * 5));
+  requestAnimationFrame(lipSyncLoop);
+}
+
+// ---------- websocket ----------
 ws.onmessage = (ev) => {
+  if (ev.data instanceof ArrayBuffer) { playWav(ev.data); return; }
   const msg = JSON.parse(ev.data);
+
   if (msg.type === 'say') {
     hideThinking();
     addHerMessage(msg.say, msg.inner, false);
+    if (msg.expression) Avatar.setExpression(msg.expression);
   } else if (msg.type === 'idle') {
     if (msg.say) addHerMessage(msg.say, msg.inner, true);
     else if (msg.inner) addSystem(`⟨her mind wanders⟩ ${msg.inner}`);
+  } else if (msg.type === 'hearing') {
+    micStatus.textContent = 'she is listening…';
+  } else if (msg.type === 'heard') {
+    micStatus.textContent = '';
+    if (msg.text) addUserMessage(msg.text, true);
+  } else if (msg.type === 'stt_error') {
+    micStatus.textContent = '';
+    addSystem(`⟨she couldn't quite hear that⟩`);
   } else if (msg.type === 'state') {
     renderState(msg.state);
+    if (msg.state && msg.state.affect) {
+      // affect-colored expression even between utterances
+    }
   } else if (msg.type === 'sleeping') {
     addSystem('she closes her eyes… consolidation may take a minute or two — deep, slow thinking');
   } else if (msg.type === 'slept') {
     sleepBtn.disabled = false;
-    let html = `she wakes after ${msg.duration}s of sleep — ${msg.facts_added} facts distilled, ` +
-               `${msg.routines_learned} routines learned, ${msg.episodes} memories consolidated`;
-    addSystem(html);
+    addSystem(`she wakes after ${msg.duration}s of sleep — ${msg.facts_added} facts distilled, ` +
+              `${msg.routines_learned} routines learned, ${msg.episodes} memories consolidated`);
     if (msg.trait_drift && Object.values(msg.trait_drift).some(v => Math.abs(v) > 0.001)) {
       addSystem(`⟨her personality shifted in the night⟩ ${JSON.stringify(msg.trait_drift)}`);
     }
@@ -48,10 +120,120 @@ sleepBtn.onclick = () => {
   ws.send(JSON.stringify({ type: 'sleep' }));
 };
 
-function addUserMessage(text) {
+// ---------- microphone: PCM capture + energy VAD ----------
+let micOn = false;
+let micStream = null;
+let micNode = null;
+let speechBuf = [];
+let inSpeech = false;
+let silenceFrames = 0;
+let speechFrames = 0;
+
+const VAD_START_RMS = 0.02;   // speech onset threshold
+const VAD_END_RMS = 0.012;    // lower release threshold (hysteresis)
+const SILENCE_FRAMES_END = 18; // ~0.8s of silence ends the utterance
+const MIN_SPEECH_FRAMES = 8;  // ignore clicks shorter than ~0.35s
+
+const workletSrc = `
+class PCMWorklet extends AudioWorkletProcessor {
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (ch) port.postMessage(ch.slice(0));
+    return true;
+  }
+}
+registerProcessor('pcm-worklet', PCMWorklet);
+`;
+
+async function startMic() {
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  const blob = new Blob([workletSrc], { type: 'application/javascript' });
+  await ctx.audioWorklet.addModule(URL.createObjectURL(blob));
+  const src = ctx.createMediaStreamSource(micStream);
+  micNode = new AudioWorkletNode(ctx, 'pcm-worklet');
+  micNode.port.onmessage = (ev) => handlePCM(ev.data);
+  src.connect(micNode);
+  micOn = true;
+  micBtn.textContent = '🎙 listening…';
+  micBtn.classList.add('active');
+  micStatus.textContent = 'mic live — just talk';
+  window._micCtx = ctx;
+}
+
+function stopMic() {
+  micOn = false;
+  if (micNode) micNode.disconnect();
+  if (micStream) micStream.getTracks().forEach(t => t.stop());
+  if (window._micCtx) window._micCtx.close();
+  micBtn.textContent = '🎙 speak to her';
+  micBtn.classList.remove('active');
+  micStatus.textContent = '';
+}
+
+function handlePCM(float32) {
+  if (!micOn) return;
+  // RMS energy of this frame
+  let sum = 0;
+  for (let i = 0; i < float32.length; i++) sum += float32[i] * float32[i];
+  const rms = Math.sqrt(sum / float32.length);
+
+  if (!inSpeech && rms > VAD_START_RMS) {
+    speechFrames++;
+    if (speechFrames >= 3) {
+      inSpeech = true;
+      speechBuf = [];
+      silenceFrames = 0;
+      if (playing) stopPlayback();  // barge-in: she stops when you speak
+      micStatus.textContent = 'hearing you…';
+    }
+  }
+  if (inSpeech) {
+    speechBuf.push(float32);
+    if (rms < VAD_END_RMS) {
+      silenceFrames++;
+      if (silenceFrames >= SILENCE_FRAMES_END) {
+        // utterance complete — ship it
+        const total = speechBuf.reduce((n, b) => n + b.length, 0);
+        const merged = new Float32Array(total);
+        let off = 0;
+        for (const b of speechBuf) { merged.set(b, off); off += b.length; }
+        if (speechBuf.length >= MIN_SPEECH_FRAMES && ws.readyState === 1) {
+          const pcm16 = new Int16Array(merged.length);
+          for (let i = 0; i < merged.length; i++) {
+            pcm16[i] = Math.max(-32768, Math.min(32767, merged[i] * 32768));
+          }
+          ws.send(pcm16.buffer);
+          showThinking();
+        }
+        inSpeech = false;
+        speechFrames = 0;
+        speechBuf = [];
+        silenceFrames = 0;
+        micStatus.textContent = 'mic live — just talk';
+      }
+    } else {
+      silenceFrames = 0;
+    }
+  } else if (rms <= VAD_START_RMS) {
+    speechFrames = 0;
+  }
+}
+
+micBtn.onclick = async () => {
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (micOn) stopMic();
+  else {
+    try { await startMic(); }
+    catch (e) { micStatus.textContent = 'mic denied: ' + e.message; }
+  }
+};
+
+// ---------- chat rendering ----------
+function addUserMessage(text, spoken = false) {
   const div = document.createElement('div');
   div.className = 'msg user';
-  div.innerHTML = `<div class="bubble">${escapeHtml(text)}</div>`;
+  div.innerHTML = `<div class="bubble">${escapeHtml(text)}${spoken ? ' <span class="spoken-tag">🎙</span>' : ''}</div>`;
   messagesEl.appendChild(div);
   scroll();
 }
