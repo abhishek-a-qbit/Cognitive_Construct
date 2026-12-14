@@ -1,28 +1,27 @@
 /* Live2D anime avatar — real Japanese character animation.
  *
- * Model: Mao (Live2D Inc. sample, Cubism 4) rendered via pixi-live2d-display.
- * Lip-sync: ParamMouthOpenY driven by the WebAudio analyser RMS each frame.
- * Emotion: broadcast expression channel maps to Mao's expression slots:
- *   exp_02 smile · exp_05/07 sad · exp_08 angry · exp_06 blush · exp_01 neutral
+ * Model: Hiyori (Live2D Inc. sample, Cubism 4) rendered via pixi-live2d-display.
+ * Lip-sync: Rhubarb visemes → mouth rig. Rigs differ per model:
+ *   - Hiyori: standard ParamMouthOpenY (openness) + ParamMouthForm (wide↔rounded)
+ *   - Mao:    vowel params ParamA/I/E/U (kept as a one-line swap below)
+ * Writes happen in afterMotionUpdate so idle motion can't overwrite them.
+ * Emotion: Hiyori has no expression files, so affect is parametric —
+ *   ParamEyeLSmile/EyeRSmile (joy), ParamCheek (blush), ParamMouthForm bias.
  * Gaze follows the mouse automatically (pixi-live2d-display default).
  * Idle motion plays continuously — she breathes, sways, lives.
  */
 
 const Avatar = (() => {
-  const MODEL_PATH = '/static/models/Mao/Mao.model3.json';
+  const MODEL_PATH = '/static/models/Hiyori/Hiyori.model3.json';
+  const RIG = 'standard'; // 'standard' (Hiyori) | 'vowel' (Mao)
   let model = null;
   let mouthOpen = 0;
   let mouthTarget = 0;
   let ready = false;
-  let currentExpression = null;
 
-  const EXPRESSION_MAP = [
-    [/angry|frustrat|irritat/, 'exp_08'],
-    [/sad|hurt|grief|lonely|frown|disappoint/, 'exp_05'],
-    [/blush|shy|embarrass|love|grateful|touched|warm/, 'exp_06'],
-    [/smile|happy|joy|delight|excited|playful|grin|laugh/, 'exp_02'],
-    [/neutral|calm|neutral|thinking|curious/, 'exp_01'],
-  ];
+  // parametric emotion state, eased each frame
+  const emoCur = { eyeSmile: 0, cheek: 0, formBias: 0 };
+  let emoTarget = { eyeSmile: 0, cheek: 0, formBias: 0 };
 
   async function init() {
     const container = document.getElementById('avatar-stage');
@@ -45,10 +44,6 @@ const Avatar = (() => {
 
     // Portrait framing: we want her FACE big — head-and-shoulders crop, like a
     // video call. Full-body in a small stage makes the face unreadably tiny.
-    //
-    // Geometry: with anchor (0.5, 0.5), the model's center sits at (x, y).
-    // We zoom so total body height ≈ 2.2× stage height, then push the model
-    // center down so the head region (top ~12% of body) lands center-frame.
     const cw = container.clientWidth, ch = container.clientHeight;
     const naturalH = model.height || 1400;
     const scale = (ch * 2.2) / naturalH;
@@ -62,23 +57,40 @@ const Avatar = (() => {
     // continuous idle motion — breathing, hair physics, life
     try { model.motion('Idle'); } catch (e) {}
 
-    // lip-sync: Mao's rig has no ParamMouthOpenY — her mouth is driven by
-    // vowel params (ParamA = open "ah"). And writes must happen after the
-    // motion system updates each frame, or idle motion overwrites them.
-    // current vowel state, eased per frame toward targets
     const vowelCur = { a: 0, i: 0, e: 0, o: 0 };
+    const stdCur = { open: 0, form: 0 };
     model.internalModel.on('afterMotionUpdate', () => {
-      // viseme mode (rhubarb) when available, else amplitude fallback
-      const tv = visemeTargets || {
-        a: (mouthOpen += (mouthTarget - mouthOpen) * 0.5, mouthOpen),
-        i: mouthOpen * 0.25, e: mouthOpen * 0.15, o: 0,
-      };
+      const core = model.internalModel.coreModel;
       try {
-        const core = model.internalModel.coreModel;
-        for (const [k, param] of [['a', 'ParamA'], ['i', 'ParamI'], ['e', 'ParamE'], ['o', 'ParamU']]) {
-          vowelCur[k] += ((tv[k] || 0) - vowelCur[k]) * 0.45;
-          core.setParameterValueById(param, vowelCur[k]);
+        if (RIG === 'vowel') {
+          const tv = visemeTargets || {
+            a: (mouthOpen += (mouthTarget - mouthOpen) * 0.5, mouthOpen),
+            i: mouthOpen * 0.25, e: mouthOpen * 0.15, o: 0,
+          };
+          for (const [k, param] of [['a', 'ParamA'], ['i', 'ParamI'], ['e', 'ParamE'], ['o', 'ParamU']]) {
+            vowelCur[k] += ((tv[k] || 0) - vowelCur[k]) * 0.45;
+            core.setParameterValueById(param, vowelCur[k]);
+          }
+        } else {
+          // standard rig: openY = how open, form = wide smile (+) ↔ rounded narrow (−)
+          const tv = visemeTargets || {
+            open: (mouthOpen += (mouthTarget - mouthOpen) * 0.5, mouthOpen),
+            form: 0,
+          };
+          stdCur.open += ((tv.open || 0) - stdCur.open) * 0.5;
+          stdCur.form += ((tv.form || 0) - stdCur.form) * 0.5;
+          core.setParameterValueById('ParamMouthOpenY', stdCur.open);
+          core.setParameterValueById('ParamMouthForm', clamp1(stdCur.form + emoCur.formBias));
         }
+
+        // parametric emotion — Hiyori has no expression files, so her feelings
+        // are written directly into eye-smile, blush, and mouth-shape bias.
+        for (const k of ['eyeSmile', 'cheek', 'formBias']) {
+          emoCur[k] += (emoTarget[k] - emoCur[k]) * 0.06; // slow ease — feelings drift, not snap
+        }
+        core.setParameterValueById('ParamEyeLSmile', emoCur.eyeSmile);
+        core.setParameterValueById('ParamEyeRSmile', emoCur.eyeSmile);
+        core.setParameterValueById('ParamCheek', emoCur.cheek);
       } catch (e) {}
     });
 
@@ -91,28 +103,38 @@ const Avatar = (() => {
     ready = true;
   }
 
+  function clamp1(v) { return Math.max(-1, Math.min(1, v)); }
+
   function setExpression(expr) {
-    if (!model || !expr) return;
+    if (!expr) return;
     const display = (expr.display || '').toLowerCase();
     const valence = expr.valence ?? 0;
-    let name = 'exp_01';
-    for (const [re, exp] of EXPRESSION_MAP) {
-      if (re.test(display)) { name = exp; break; }
+
+    let t = { eyeSmile: 0, cheek: 0, formBias: 0 };
+    if (/angry|frustrat|irritat/.test(display)) {
+      t = { eyeSmile: 0, cheek: 0, formBias: -0.5 };
+    } else if (/sad|hurt|grief|lonely|frown|disappoint/.test(display)) {
+      t = { eyeSmile: 0, cheek: 0, formBias: -0.35 };
+    } else if (/blush|shy|embarrass|love|grateful|touched|warm/.test(display)) {
+      t = { eyeSmile: 0.5, cheek: 0.9, formBias: 0.25 };
+    } else if (/smile|happy|joy|delight|excited|playful|grin|laugh/.test(display)) {
+      t = { eyeSmile: 0.9, cheek: 0.2, formBias: 0.45 };
     }
-    if (name === 'exp_01' && valence > 0.35) name = 'exp_02';
-    if (name === 'exp_01' && valence < -0.35) name = 'exp_05';
-    if (name !== currentExpression) {
-      currentExpression = name;
-      try { model.expression(name); } catch (e) {}
+    // valence fallback when the display word matches nothing
+    if (t.eyeSmile === 0 && t.cheek === 0 && t.formBias === 0) {
+      if (valence > 0.35) t = { eyeSmile: 0.6, cheek: 0.1, formBias: 0.3 };
+      else if (valence < -0.35) t = { eyeSmile: 0, cheek: 0, formBias: -0.3 };
     }
+    emoTarget = t;
   }
 
   function setMouthOpen(v) {
     mouthTarget = Math.max(0, Math.min(1, v * 1.7));
   }
 
-  // Rhubarb viseme shapes → Mao's vowel rig (Megaplan SS6 v2)
-  const VISEME_MAP = {
+  // Rhubarb viseme shapes → mouth rig (Megaplan SS6 v2).
+  // standard: {open, form}   vowel: {a, i, e, o}
+  const VISEME_MAP = RIG === 'vowel' ? {
     A: { a: 0.0, i: 0.0, e: 0.0, o: 0.0 },   // closed (m/b/p)
     B: { a: 0.3, i: 0.2, e: 0.0, o: 0.0 },   // slightly open (k/s/t/n)
     C: { a: 0.4, i: 0.0, e: 0.7, o: 0.0 },   // mid open (eh)
@@ -122,6 +144,16 @@ const Avatar = (() => {
     G: { a: 0.1, i: 0.5, e: 0.0, o: 0.0 },   // teeth-lip (f/v)
     H: { a: 0.5, i: 0.0, e: 0.3, o: 0.0 },   // tongue (l/th)
     X: { a: 0.0, i: 0.0, e: 0.0, o: 0.0 },   // idle/closed
+  } : {
+    A: { open: 0.0, form: 0.0 },    // closed (m/b/p)
+    B: { open: 0.3, form: 0.15 },   // slightly open (k/s/t/n)
+    C: { open: 0.45, form: 0.35 },  // mid open, slightly wide (eh)
+    D: { open: 1.0, form: 0.05 },   // wide open (aa)
+    E: { open: 0.6, form: -0.7 },   // rounded (oh)
+    F: { open: 0.4, form: -0.9 },   // puckered (oo/w)
+    G: { open: 0.2, form: 0.5 },    // teeth-lip (f/v) — wide with teeth
+    H: { open: 0.55, form: 0.1 },   // tongue (l/th)
+    X: { open: 0.0, form: 0.0 },    // idle/closed
   };
   let visemeTargets = null; // when set, overrides amplitude mode
 
