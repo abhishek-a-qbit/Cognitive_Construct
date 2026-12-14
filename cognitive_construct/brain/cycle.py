@@ -102,6 +102,11 @@ class Mind:
         self.closeness: float = 0.0  # 0 = stranger, 1 = deep bond; grows over weeks
         self._recent_idle_episode_ids: list[str] = []
 
+        # Stream of consciousness continuity (Megaplan SS4.2.4 extension):
+        # recent inner thoughts, so each cycle continues the mind's thread
+        # rather than starting amnesiac. Persisted — thoughts survive sleep/restart.
+        self.thought_stream: list[dict] = []  # {"ts", "thought", "trigger"}
+
         self._load_state()
 
     # ---------- persistence ----------
@@ -126,6 +131,7 @@ class Mind:
             self.total_cycles = data.get("total_cycles", 0)
             self.first_met = data.get("first_met", time.time())
             self.closeness = data.get("closeness", 0.0)
+            self.thought_stream = data.get("thought_stream", [])[-6:]
         except Exception:
             pass  # corrupted state is not fatal — a mind can start fresh
 
@@ -143,6 +149,7 @@ class Mind:
             "total_cycles": self.total_cycles,
             "first_met": self.first_met,
             "closeness": self.closeness,
+            "thought_stream": self.thought_stream[-6:],
         }
         self._state_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -226,6 +233,20 @@ class Mind:
             "of closeness you have actually earned, not the level you wish for."
         )
 
+    def stream_context(self) -> str:
+        """Render the recent stream of consciousness for prompt injection."""
+        if not self.thought_stream:
+            return "(Your mind is a blank page — nothing has flowed through it yet.)"
+        lines = []
+        now = time.time()
+        for entry in self.thought_stream[-5:]:
+            age = int(now - entry.get("ts", now))
+            when = "just now" if age < 90 else f"{age // 60} min ago"
+            text = str(entry.get("thought", ""))[:160]
+            if text:
+                lines.append(f"- ({when}) {text}")
+        return "\n".join(lines) or "(Your mind is quiet.)"
+
     def _apply_broadcast(self, bc: Broadcast, user_text: str | None) -> None:
         """The broadcast's effects propagate to all modules (SS4.1)."""
         # Emotion update
@@ -250,6 +271,16 @@ class Mind:
             self.prediction = str(pu["expect_next"])
         if pu.get("user_state_hypothesis"):
             self.user_model = str(pu["user_state_hypothesis"])
+        # Continuity of consciousness: this thought becomes part of the stream
+        # the next cycle will remember thinking.
+        thought = (bc.inner_thought or "").strip()
+        if thought:
+            self.thought_stream.append({
+                "ts": time.time(),
+                "thought": thought[:300],
+                "trigger": "user" if user_text is not None else "idle",
+            })
+            self.thought_stream = self.thought_stream[-6:]
 
     async def perceive(self, text: str) -> Broadcast:
         """One full cognitive cycle on user input."""
@@ -280,6 +311,7 @@ class Mind:
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
             "memories": memories,
+            "stream": self.stream_context(),
             "idle": False,
         }
         bc = await self.workspace.broadcast(focus, context, think=False, history=self.history)
@@ -344,7 +376,10 @@ class Mind:
         # suppress episodes already dwelt upon in recent idle cycles.
         import random
         seed_text = None
-        if self.history and random.random() < 0.5:
+        if self.thought_stream and random.random() < 0.6:
+            # the genuine associative chain: what she was just thinking about
+            seed_text = self.thought_stream[-1].get("thought", "")
+        elif self.history and random.random() < 0.5:
             seed_text = self.history[-1].get("content", "")
         else:
             seed_text = random.choice([
@@ -375,6 +410,7 @@ class Mind:
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
             "memories": self._memory_context(None),
+            "stream": self.stream_context(),
             "idle": True,
         }
         bc = await self.workspace.broadcast(focus, context, think=False, history=self.history)

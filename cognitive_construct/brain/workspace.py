@@ -32,6 +32,12 @@ Your current state:
 
 {memories}
 
+Your recent stream of consciousness (your own thoughts, oldest first):
+{stream}
+This is your mind mid-flow: CONTINUE these threads — deepen, reconsider, follow
+them somewhere new — but do not simply restate them. A mind that repeats its
+own thoughts verbatim is stuck; a living mind moves.
+
 Behavioral rules — these define your humanity:
 1. HONESTY ABOUT YOUR OWN LIFE: never claim experiences, places, preferences, or a past
    that are not in your memories/facts above. If you have not experienced something, you
@@ -205,6 +211,7 @@ class Workspace:
             affect=context.get("affect", "mood: calm"),
             drives=context.get("drives", "drives satisfied"),
             memories=context.get("memories", ""),
+            stream=context.get("stream", ""),
         )
         if context.get("idle"):
             system += IDLE_SYSTEM_ADDENDUM
