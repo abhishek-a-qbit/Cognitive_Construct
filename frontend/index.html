@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ada — Cognitive Construct</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="mind-panel">
+    <h1 id="mind-name">Ada</h1>
+    <div class="panel-section">
+      <h2>inner state</h2>
+      <div id="state-affect" class="state-line">—</div>
+      <div id="state-drives" class="state-line dim">—</div>
+    </div>
+    <div class="panel-section">
+      <h2>memory</h2>
+      <div id="state-memory" class="state-line dim">—</div>
+    </div>
+    <div class="panel-section">
+      <h2>personality</h2>
+      <div id="state-traits" class="state-line dim">—</div>
+    </div>
+    <div class="panel-section grow">
+      <h2>her story</h2>
+      <div id="state-narrative" class="state-line narrative dim">—</div>
+    </div>
+    <button id="sleep-btn" title=" consolidate memories (slow, deep thinking)">let her sleep</button>
+  </aside>
+
+  <main id="chat-panel">
+    <div id="messages"></div>
+    <div id="thinking" class="hidden"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+    <form id="input-form">
+      <input id="input" type="text" placeholder="say something to her…" autocomplete="off" autofocus>
+    </form>
+    <div id="hint">she can hear your silence too — leave her alone and watch her mind wander</div>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
