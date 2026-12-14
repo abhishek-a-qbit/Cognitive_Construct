@@ -10,6 +10,13 @@
 <div id="app">
   <aside id="mind-panel">
     <h1 id="mind-name">Ada</h1>
+    <div id="avatar-wrap">
+      <div id="avatar-stage"></div>
+      <div id="mic-row">
+        <button id="mic-btn" title="toggle microphone">🎙 speak to her</button>
+        <span id="mic-status" class="dim"></span>
+      </div>
+    </div>
     <div class="panel-section">
       <h2>inner state</h2>
       <div id="state-affect" class="state-line">—</div>
@@ -31,13 +38,6 @@
   </aside>
 
   <main id="stage-panel">
-    <div id="avatar-wrap">
-      <div id="avatar-stage"></div>
-      <div id="mic-row">
-        <button id="mic-btn" title="toggle microphone">🎙 speak to her</button>
-        <span id="mic-status" class="dim"></span>
-      </div>
-    </div>
     <div id="messages"></div>
     <div id="thinking" class="hidden"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
     <form id="input-form">
