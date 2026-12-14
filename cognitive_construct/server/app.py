@@ -74,11 +74,14 @@ async def speak(ws: WebSocket, text: str):
         await ws.send_bytes(wav)
 
 
-async def idle_loop(ws: WebSocket):
-    """Push unprompted idle cognition to the client when the mind wanders."""
+async def idle_loop(ws: WebSocket, ctl: dict):
+    """Push unprompted idle cognition to the client when the mind wanders.
+    Respects the user's pause control — a paused mind stays silent."""
     try:
         while True:
             await asyncio.sleep(5)
+            if ctl.get("paused"):
+                continue
             bc = await mind.idle_tick()
             if bc is not None:
                 await ws.send_json({
@@ -118,7 +121,8 @@ async def respond(ws: WebSocket, text: str, lock: asyncio.Lock, voice: bool):
 async def websocket_endpoint(ws: WebSocket):
     await ws.accept()
     await ws.send_json({"type": "state", "state": mind.status()})
-    idle_task = asyncio.create_task(idle_loop(ws))
+    ctl = {"paused": False}  # user pause control — she stops talking when asked
+    idle_task = asyncio.create_task(idle_loop(ws, ctl))
     # A lock so user messages and sleep never interleave workspace jobs
     lock = asyncio.Lock()
 
@@ -144,6 +148,10 @@ async def websocket_endpoint(ws: WebSocket):
                 continue
             msg = json.loads(packet["text"])
             mtype = msg.get("type")
+
+            if mtype == "pause":
+                ctl["paused"] = bool(msg.get("paused"))
+                continue
 
             if mtype == "message":
                 text = str(msg.get("text", "")).strip()

@@ -127,6 +127,20 @@ body {
   50% { box-shadow: 0 0 0 6px rgba(180, 85, 85, 0); }
 }
 
+#pause-btn {
+  background: none;
+  border: 1px solid #333;
+  color: var(--dim);
+  padding: 7px 12px;
+  border-radius: 16px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  transition: all 0.3s;
+}
+#pause-btn:hover { border-color: var(--accent); color: var(--accent); }
+#pause-btn.active { border-color: var(--accent); color: var(--accent); }
+
 #mic-status { font-size: 12px; font-style: italic; }
 .spoken-tag { font-size: 11px; opacity: 0.6; }
 

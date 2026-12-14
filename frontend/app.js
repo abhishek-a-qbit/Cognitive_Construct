@@ -14,10 +14,22 @@ const formEl = document.getElementById('input-form');
 const sleepBtn = document.getElementById('sleep-btn');
 const micBtn = document.getElementById('mic-btn');
 const micStatus = document.getElementById('mic-status');
+const pauseBtn = document.getElementById('pause-btn');
+
+// Hush control: stop current speech immediately and tell the server to
+// suppress unprompted idle speech. She still answers when spoken to.
+pauseBtn.addEventListener('click', () => {
+  paused = !paused;
+  pauseBtn.textContent = paused ? '▶ resume' : '⏸ hush';
+  pauseBtn.classList.toggle('active', paused);
+  if (paused) stopPlayback();
+  if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'pause', paused }));
+});
 
 const ws = new WebSocket(`ws://${location.host}/ws`);
 ws.binaryType = 'arraybuffer';
 let waiting = false;
+let paused = false; // user hushed her — no unprompted speech, audio dropped
 
 // ---------- audio playback + lip-sync ----------
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -96,7 +108,7 @@ function lipSyncLoop() {
 
 // ---------- websocket ----------
 ws.onmessage = (ev) => {
-  if (ev.data instanceof ArrayBuffer) { playWav(ev.data); return; }
+  if (ev.data instanceof ArrayBuffer) { if (!paused) playWav(ev.data); return; }
   const msg = JSON.parse(ev.data);
 
   if (msg.type === 'say') {
