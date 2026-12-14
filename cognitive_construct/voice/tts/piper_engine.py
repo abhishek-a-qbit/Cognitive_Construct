@@ -11,7 +11,7 @@ from pathlib import Path
 
 from piper import PiperVoice
 
-DEFAULT_VOICE = "models/en_US-amy-medium.onnx"
+DEFAULT_VOICE = "models/en_IN-indian-female.onnx"
 
 
 class PiperTTS:
