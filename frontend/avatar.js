@@ -43,12 +43,20 @@ const Avatar = (() => {
       return;
     }
 
-    // scale to stage: model units are roughly canvas pixels of the original rig
-    const scale = Math.min(container.clientWidth, container.clientHeight) / 1400;
+    // Portrait framing: we want her FACE big — head-and-shoulders crop, like a
+    // video call. Full-body in a small stage makes the face unreadably tiny.
+    //
+    // Geometry: with anchor (0.5, 0.5), the model's center sits at (x, y).
+    // We zoom so total body height ≈ 2.2× stage height, then push the model
+    // center down so the head region (top ~12% of body) lands center-frame.
+    const cw = container.clientWidth, ch = container.clientHeight;
+    const naturalH = model.height || 1400;
+    const scale = (ch * 2.2) / naturalH;
     model.scale.set(scale);
-    model.anchor.set(0.5, 0.35);
-    model.x = container.clientWidth / 2;
-    model.y = container.clientHeight / 2;
+    model.anchor.set(0.5, 0.5);
+    const scaledH = naturalH * scale; // = 2.2 * ch
+    model.x = cw / 2;
+    model.y = ch * 0.45 + scaledH * 0.38;
     app.stage.addChild(model);
 
     // continuous idle motion — breathing, hair physics, life
@@ -64,10 +72,10 @@ const Avatar = (() => {
       } catch (e) {}
     });
 
-    // resize centering
+    // resize centering — keep the portrait crop
     new ResizeObserver(() => {
       model.x = container.clientWidth / 2;
-      model.y = container.clientHeight / 2;
+      model.y = container.clientHeight * 0.45 + scaledH * 0.38;
     }).observe(container);
 
     ready = true;
