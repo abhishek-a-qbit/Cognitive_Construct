@@ -97,6 +97,11 @@ async def respond(ws: WebSocket, text: str, lock: asyncio.Lock, voice: bool):
             mind.affect.valence, mind.affect.arousal,
         )
         if wav:
+            # Rhubarb viseme track first, so the client has it before playback
+            from cognitive_construct.voice.lipsync import visemes_for_wav
+            visemes = await visemes_for_wav(wav)
+            if visemes:
+                await ws.send_json({"type": "visemes", "cues": visemes})
             await ws.send_bytes(wav)
     await ws.send_json({"type": "state", "state": mind.status()})
 

@@ -20,3 +20,13 @@ python scripts/ollama_smoke.py   # requires Ollama running locally with an 8B mo
 ## Hardware target
 
 Designed for a single consumer GPU (RTX 3050 6GB). One quantized 8B workspace model at a time; everything else is cheap heuristic machinery. See Megaplan.md §3.
+
+## Voice setup
+
+Model weights (gitignored, download once into `models/`):
+- Kokoro TTS: `kokoro-v1.0.onnx` + `voices-v1.0.bin` from https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
+- Piper voices (optional fallback): https://huggingface.co/rhasspy/piper-voices
+
+Lip-sync: download Rhubarb Lip Sync for Windows from
+https://github.com/DanielSWolf/rhubarb-lip-sync/releases and extract into `vendor_bin/rhubarb/`
+(needs `rhubarb.exe` + `res/`).

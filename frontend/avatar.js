@@ -65,14 +65,20 @@ const Avatar = (() => {
     // lip-sync: Mao's rig has no ParamMouthOpenY — her mouth is driven by
     // vowel params (ParamA = open "ah"). And writes must happen after the
     // motion system updates each frame, or idle motion overwrites them.
+    // current vowel state, eased per frame toward targets
+    const vowelCur = { a: 0, i: 0, e: 0, o: 0 };
     model.internalModel.on('afterMotionUpdate', () => {
-      mouthOpen += (mouthTarget - mouthOpen) * 0.5;
+      // viseme mode (rhubarb) when available, else amplitude fallback
+      const tv = visemeTargets || {
+        a: (mouthOpen += (mouthTarget - mouthOpen) * 0.5, mouthOpen),
+        i: mouthOpen * 0.25, e: mouthOpen * 0.15, o: 0,
+      };
       try {
         const core = model.internalModel.coreModel;
-        core.setParameterValueById('ParamA', mouthOpen);
-        // subtle vowel variation so speech doesn't look like a single shape
-        core.setParameterValueById('ParamI', mouthOpen * 0.25 * (0.5 + 0.5 * Math.sin(performance.now() / 90)));
-        core.setParameterValueById('ParamE', mouthOpen * 0.15 * (0.5 + 0.5 * Math.sin(performance.now() / 130 + 2)));
+        for (const [k, param] of [['a', 'ParamA'], ['i', 'ParamI'], ['e', 'ParamE'], ['o', 'ParamU']]) {
+          vowelCur[k] += ((tv[k] || 0) - vowelCur[k]) * 0.45;
+          core.setParameterValueById(param, vowelCur[k]);
+        }
       } catch (e) {}
     });
 
@@ -105,6 +111,25 @@ const Avatar = (() => {
     mouthTarget = Math.max(0, Math.min(1, v * 1.7));
   }
 
+  // Rhubarb viseme shapes → Mao's vowel rig (Megaplan SS6 v2)
+  const VISEME_MAP = {
+    A: { a: 0.0, i: 0.0, e: 0.0, o: 0.0 },   // closed (m/b/p)
+    B: { a: 0.3, i: 0.2, e: 0.0, o: 0.0 },   // slightly open (k/s/t/n)
+    C: { a: 0.4, i: 0.0, e: 0.7, o: 0.0 },   // mid open (eh)
+    D: { a: 1.0, i: 0.0, e: 0.0, o: 0.0 },   // wide open (aa)
+    E: { a: 0.1, i: 0.0, e: 0.0, o: 0.9 },   // rounded (oh)
+    F: { a: 0.0, i: 0.0, e: 0.0, o: 0.6 },   // puckered (oo/w) — U-like
+    G: { a: 0.1, i: 0.5, e: 0.0, o: 0.0 },   // teeth-lip (f/v)
+    H: { a: 0.5, i: 0.0, e: 0.3, o: 0.0 },   // tongue (l/th)
+    X: { a: 0.0, i: 0.0, e: 0.0, o: 0.0 },   // idle/closed
+  };
+  let visemeTargets = null; // when set, overrides amplitude mode
+
+  function setViseme(shape) {
+    visemeTargets = VISEME_MAP[shape] || VISEME_MAP.X;
+  }
+  function clearVisemes() { visemeTargets = null; }
+
   // init when DOM ready
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
@@ -112,5 +137,5 @@ const Avatar = (() => {
     init();
   }
 
-  return { setExpression, setMouthOpen, get ready() { return ready; } };
+  return { setExpression, setMouthOpen, setViseme, clearVisemes, get ready() { return ready; } };
 })();

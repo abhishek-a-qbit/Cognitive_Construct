@@ -25,6 +25,8 @@ let currentSource = null;
 let analyser = null;
 let playing = false;
 
+let pendingVisemes = null;
+
 function playWav(arraybuffer) {
   audioCtx.decodeAudioData(arraybuffer.slice(0), (buffer) => {
     stopPlayback();
@@ -37,9 +39,36 @@ function playWav(arraybuffer) {
     src.start();
     currentSource = src;
     playing = true;
-    lipSyncLoop();
-    src.onended = () => { playing = false; Avatar.setMouthOpen(0); };
+    // viseme timeline (rhubarb) if the server sent one for this clip
+    if (pendingVisemes && pendingVisemes.length) {
+      visemePlayback(pendingVisemes, audioCtx.currentTime);
+      pendingVisemes = null;
+    } else {
+      Avatar.clearVisemes();
+      lipSyncLoop();
+    }
+    src.onended = () => {
+      playing = false;
+      Avatar.setMouthOpen(0);
+      if (Avatar.clearVisemes) Avatar.setViseme('X');
+    };
   });
+}
+
+// Drive the mouth from the timed viseme track, using the audio clock
+function visemePlayback(cues, startTime) {
+  function step() {
+    if (!playing) { Avatar.setViseme('X'); return; }
+    const t = audioCtx.currentTime - startTime;
+    let shape = 'X';
+    for (const c of cues) {
+      if (t >= c.start && t < c.end) { shape = c.shape; break; }
+      if (c.start > t) break;
+    }
+    Avatar.setViseme(shape);
+    requestAnimationFrame(step);
+  }
+  step();
 }
 
 function stopPlayback() {
@@ -77,6 +106,8 @@ ws.onmessage = (ev) => {
   } else if (msg.type === 'idle') {
     if (msg.say) addHerMessage(msg.say, msg.inner, true);
     else if (msg.inner) addSystem(`⟨her mind wanders⟩ ${msg.inner}`);
+  } else if (msg.type === 'visemes') {
+    pendingVisemes = msg.cues;
   } else if (msg.type === 'hearing') {
     micStatus.textContent = 'she is listening…';
   } else if (msg.type === 'heard') {
