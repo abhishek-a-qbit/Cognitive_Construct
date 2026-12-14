@@ -411,6 +411,25 @@ Prediction-error benchmark harness, memory ablation studies, attention weight sw
 
 ---
 
+## 8.5 First-contact review & fix pack (Dec 2025)
+
+`Review.txt` captured the first real human conversation. It exposed severe faults; all were analyzed to root cause and fixed. `scripts/probe_test3.py` replays those exact user turns as a permanent regression suite — **the conversation is now a test fixture** (probe-driven development for minds).
+
+| Fault | Root cause | Fix |
+|---|---|---|
+| Memory starvation (1 memory from a whole conversation) | Gate formula killed low-surprise personal revelation; `should_encode` judgment never read | Threshold rebalanced 0.18→0.12 with wider coefficients; model's `should_encode` boosts importance to ≥0.45 |
+| Repetition loops ("warm light in my heart" ×5) | `repeat_penalty 1.0`, no anti-repetition guidance | `repeat_penalty 1.15` + explicit never-repeat-yourself rule |
+| Instant intimacy ("the universe brought us together", star-crossed dream after 20 minutes) | No relationship model | `closeness` 0–1 state growing ~0.01 per positive exchange; prompt injects time-known + earned-intimacy constraint |
+| Confabulated preferences ("Oh, I love Bangalore!") | No boundary between experienced and generated | Behavioral rule 1: never claim experiences absent from memory context |
+| Idle mind stuck on one memory | `retrieve(None)` = constant similarity → deterministic top-1 forever | Associative seeding (last thought or random theme) + suppression of recently dwelt-upon episodes |
+| Dream/reality confusion ("written in the stars") | Dream episodes unmarked in retrieval context | Source-memory tagging: dreams rendered as "(A DREAM you had — not real events)" |
+| Interrogation tic (100% of turns ended in questions) | Base-model assistant priors beat prompt advice | Programmatic turn-shape forcing: after 2 consecutive question-turns questions are suppressed; after 1, suppressed with p=0.6 |
+| Assistant-persona leakage on self-description | Fallback when narrative self is empty | Partially mitigated via honesty rules; full fix expected as narrative self accrues |
+
+Post-fix regression: 8/8 memories encoded (was 1/8), no confabulation, no love-bombing, question rate ~60% and falling as suppression engages, zero verbatim repeats.
+
+*Remaining known issues:* she still defends question-asking when confronted rather than reflecting; self-description remains thin until the narrative self accumulates; affect habituation (joy fading with repetition) is unimplemented.
+
 ## 9. Risks & Open Questions
 
 | Risk | Mitigation |

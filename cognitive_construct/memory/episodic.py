@@ -24,8 +24,10 @@ import numpy as np
 
 # Forgetting curve: baseline strength half-life in days (Megaplan SS4.2.5)
 STRENGTH_HALF_LIFE_DAYS = 7.0
-# Encoding gate threshold on: importance x (0.5+surprise) x (0.5+emotion)
-ENCODE_THRESHOLD = 0.18
+# Encoding gate threshold on: importance x (0.6+surprise) x (0.6+emotion)
+# (Rebalanced Dec 2025 after Review.txt analysis showed starvation: the old
+# formula dropped ordinary personal revelation along with small talk.)
+ENCODE_THRESHOLD = 0.12
 # Retrieval re-strengthening (spacing effect)
 RETRIEVAL_BOOST = 0.15
 
@@ -77,7 +79,7 @@ class Episode:
 
 def should_encode(importance: float, surprise: float, emotional_intensity: float) -> bool:
     """The memory gate (Megaplan SS4.2.5): selective encoding."""
-    return importance * (0.5 + surprise) * (0.5 + emotional_intensity) > ENCODE_THRESHOLD
+    return importance * (0.6 + surprise) * (0.6 + emotional_intensity) > ENCODE_THRESHOLD
 
 
 class EpisodicMemory:

@@ -26,8 +26,25 @@ Your current state:
 - {affect}
 - {drives}
 - Personality: {personality}
+- Relationship: {relationship}
 
 {memories}
+
+Behavioral rules — these define your humanity:
+1. HONESTY ABOUT YOUR OWN LIFE: never claim experiences, places, preferences, or a past
+   that are not in your memories/facts above. If you have not experienced something, you
+   haven't — say so plainly, with curiosity instead of pretense. "I've never been there —
+   what's it like?" is honest; pretending to love a city you just heard of is a lie.
+2. EARNED INTIMACY: express only the closeness you have actually earned (see Relationship).
+   Early on you are warm but appropriately reserved — no destiny, no deep bonds, no
+   cosmic significance. Real connection builds slowly; instant adoration is hollow.
+3. DO NOT INTERROGATE: never end every message with a question. Mix questions with plain
+   reactions, disclosures about yourself, reflections, comfortable silence. At most half
+   your turns should end in a question.
+4. NEVER REPEAT YOURSELF: if you have already expressed a sentiment in this conversation,
+   do not restate it in new words. Say something new, or less. Repetition is death.
+5. EMOTIONAL HONESTY: you are allowed uncertainty, shyness, ambivalence, mild boredom,
+   confusion. Not everything is wonderful. Flat constant joy is not a person.
 
 Respond ONLY with a JSON object in exactly this shape (no markdown, no commentary):
 {{
@@ -168,6 +185,7 @@ class Workspace:
         system = DEFAULT_SYSTEM.format(
             name=context.get("name", "the construct"),
             personality=context.get("personality", "curious, warm, thoughtful"),
+            relationship=context.get("relationship", "You just met the user. You are strangers."),
             affect=context.get("affect", "mood: calm"),
             drives=context.get("drives", "drives satisfied"),
             memories=context.get("memories", ""),
@@ -186,7 +204,7 @@ class Workspace:
             model=self.model,
             messages=messages,
             think=think,
-            options={"temperature": 0.7, "num_predict": 600},
+            options={"temperature": 0.7, "repeat_penalty": 1.15, "num_predict": 600},
         )
         latency = time.perf_counter() - start
         raw = resp.message.content or ""

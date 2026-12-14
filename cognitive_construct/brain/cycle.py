@@ -93,6 +93,11 @@ class Mind:
         self.last_idle_thought = 0.0
         self.total_cycles = 0
 
+        # Relationship model: intimacy is earned slowly (Review.txt fault #3)
+        self.first_met: float = time.time()
+        self.closeness: float = 0.0  # 0 = stranger, 1 = deep bond; grows over weeks
+        self._recent_idle_episode_ids: list[str] = []
+
         self._load_state()
 
     # ---------- persistence ----------
@@ -115,6 +120,8 @@ class Mind:
             self.history = data.get("history", [])[-16:]
             self.last_interaction = data.get("last_interaction", time.time())
             self.total_cycles = data.get("total_cycles", 0)
+            self.first_met = data.get("first_met", time.time())
+            self.closeness = data.get("closeness", 0.0)
         except Exception:
             pass  # corrupted state is not fatal — a mind can start fresh
 
@@ -130,6 +137,8 @@ class Mind:
             "history": self.history[-16:],
             "last_interaction": self.last_interaction,
             "total_cycles": self.total_cycles,
+            "first_met": self.first_met,
+            "closeness": self.closeness,
         }
         self._state_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -175,7 +184,11 @@ class Mind:
             for ep in episodes:
                 age_h = (time.time() - ep.timestamp) / 3600.0
                 when = f"{age_h:.0f}h ago" if age_h >= 1 else "recently"
-                lines.append(f"- ({when}, felt {ep.emotion_label}) {ep.text}")
+                # Source-memory tagging: dreams must be known as dreams (SS4.2.12)
+                if ep.text.startswith("[dream]"):
+                    lines.append(f"- ({when}, A DREAM you had — not real events) {ep.text[7:].strip()}")
+                else:
+                    lines.append(f"- ({when}, felt {ep.emotion_label}) {ep.text}")
             sections.append("\n".join(lines))
 
         return "\n\n".join(sections)
@@ -184,6 +197,30 @@ class Mind:
         if self.mode == "blank_slate":
             return describe_traits(self.traits)
         return self.personality
+
+    def relationship_str(self) -> str:
+        """How long they've known each other + how close — intimacy pacing."""
+        delta = time.time() - self.first_met
+        if delta < 3600:
+            known_for = f"{int(delta / 60)} minutes"
+        elif delta < 86400:
+            known_for = f"{delta / 3600:.1f} hours"
+        else:
+            known_for = f"{delta / 86400:.1f} days"
+        c = self.closeness
+        stage = (
+            "complete strangers" if c < 0.05 else
+            "strangers who just met" if c < 0.15 else
+            "acquaintances" if c < 0.35 else
+            "becoming friendly" if c < 0.55 else
+            "friends" if c < 0.8 else
+            "close friends"
+        )
+        return (
+            f"You first met the user {known_for} ago. You are currently {stage}. "
+            "Intimacy is earned slowly over many interactions — behave at the level "
+            "of closeness you have actually earned, not the level you wish for."
+        )
 
     def _apply_broadcast(self, bc: Broadcast, user_text: str | None) -> None:
         """The broadcast's effects propagate to all modules (SS4.1)."""
@@ -195,6 +232,11 @@ class Mind:
                 intensity=float(ea.get("intensity") or 0.0),
                 goal_congruence=float(ea.get("goal_congruence") or 0.0),
             )
+            # Closeness grows slowly through positive contact — and can shrink
+            if user_text is not None:
+                gc = float(ea.get("goal_congruence") or 0.0)
+                intensity = float(ea.get("intensity") or 0.0)
+                self.closeness = max(0.0, min(1.0, self.closeness + gc * intensity * 0.01))
         # Drives
         if bc.drive_effects:
             self.drives.feed(bc.drive_effects)
@@ -213,9 +255,24 @@ class Mind:
         memories = self._memory_context(embedding)
 
         focus = f'The user says: "{text}"'
+
+        # Turn-shape self-monitoring (Review.txt fault #8): if she has asked
+        # questions several turns running, a programmatic constraint suppresses
+        # the interrogation tic — prompt advice alone loses to base-model priors.
+        recent_says = [m["content"] for m in self.history if m["role"] == "assistant"][-2:]
+        recent_q_streak = sum(1 for s in recent_says if s.rstrip().endswith("?"))
+        import random as _random
+        suppress = recent_q_streak >= 2 or (recent_q_streak == 1 and _random.random() < 0.6)
+        if suppress:
+            focus += (
+                "\n\n(Self-monitor: you have asked questions several turns in a row. "
+                "This turn you must NOT ask any question — react, share something about "
+                "yourself, or reflect instead. Vary your conversational shape.)"
+            )
         context = {
             "name": self.name,
             "personality": self._personality_str(),
+            "relationship": self.relationship_str(),
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
             "memories": memories,
@@ -224,10 +281,14 @@ class Mind:
         bc = await self.workspace.broadcast(focus, context, think=False, history=self.history)
         self._apply_broadcast(bc, text)
 
-        # Episodic encoding — gated (SS4.2.5)
+        # Episodic encoding — gated (SS4.2.5). The model's explicit should_encode
+        # judgment counts: it boosts effective importance so deliberate "this
+        # matters" appraisals survive the gate even when surprise is low.
         mw = bc.memory_write or {}
         gist = str(mw.get("gist") or "")
         importance = float(mw.get("importance") or 0.0)
+        if mw.get("should_encode"):
+            importance = max(importance, 0.45)
         if gist:
             gist_emb = self.workspace.embed(gist)
             self.memory.encode(
@@ -272,12 +333,30 @@ class Mind:
             name, level = pressure
             drive_note = f"Your {name} drive is deprived ({DRIVE_DESCRIPTIONS[name]}). "
 
-        # Random episodic association: retrieve recent emotionally charged memory
-        episodes = self.memory.retrieve(None, top_k=2)
+        # Associative wandering (Review.txt fault #5): the mind must WANDER, not
+        # loop on the single strongest memory. Seed retrieval with the previous
+        # inner thought (association chains) or a random emotional theme, and
+        # suppress episodes already dwelt upon in recent idle cycles.
+        import random
+        seed_text = None
+        if self.history and random.random() < 0.5:
+            seed_text = self.history[-1].get("content", "")
+        else:
+            seed_text = random.choice([
+                "something left unresolved", "a moment of joy", "a moment of worry",
+                "what the future might hold", "something the user once said",
+                "a feeling I can't quite name", "something I learned recently",
+            ])
+        seed_emb = self.workspace.embed(seed_text)
+        candidates = self.memory.retrieve(seed_emb, top_k=6)
+        fresh = [ep for ep in candidates if ep.id not in self._recent_idle_episode_ids]
         memory_note = ""
-        if episodes:
-            ep = episodes[0]
+        if fresh:
+            ep = random.choice(fresh[:2])
+            self._recent_idle_episode_ids = (self._recent_idle_episode_ids + [ep.id])[-4:]
             memory_note = f'A memory surfaces: "{ep.text}" (felt {ep.emotion_label}). '
+        elif candidates:
+            memory_note = "The same old memories circle, but you push them aside, looking for something new. "
 
         focus = (
             f"{drive_note}{memory_note}"
@@ -287,6 +366,7 @@ class Mind:
         context = {
             "name": self.name,
             "personality": self._personality_str(),
+            "relationship": self.relationship_str(),
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
             "memories": self._memory_context(None),

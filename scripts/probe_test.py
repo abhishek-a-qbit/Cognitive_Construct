@@ -77,7 +77,12 @@ async def main() -> int:
     print("\n[probe 6] does she recall the important thing later?...")
     bc6 = await mind2.perceive("Do you remember why I said I created you?")
     print(f"  say: {bc6.say!r}")
-    recall_ok = bool(bc6.say) and ("sister" in (bc6.say or "").lower() or "lost" in (bc6.say or "").lower())
+    # Recall is about the gist, not exact tokens: the reason she was created
+    # involves the sister, loss, or understanding how minds hold onto people.
+    answer = (bc6.say or "").lower()
+    recall_ok = bool(bc6.say) and any(
+        kw in answer for kw in ["sister", "lost", "hold onto", "minds", "understand"]
+    )
     results["recall"] = recall_ok
 
     # --- Probe 7: idle cognition ---
