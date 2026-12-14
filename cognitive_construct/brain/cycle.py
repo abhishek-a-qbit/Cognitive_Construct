@@ -51,8 +51,12 @@ def describe_traits(traits: dict[str, float]) -> str:
 
 # Seconds of silence before the mind starts wandering (Megaplan SS4.2.11)
 IDLE_THRESHOLD = 45.0
-# Minimum gap between autonomous idle thoughts (don't ramble)
-IDLE_COOLDOWN = 30.0
+# Minimum gap between autonomous idle thoughts (don't ramble).
+# Every idle thought is one workspace generation — on a cloud backend with a
+# daily quota, a 30s cadence would burn thousands of calls a day just by
+# leaving the tab open, so the wandering mind slows down instead of dying.
+IDLE_COOLDOWN_LOCAL = 30.0
+IDLE_COOLDOWN_CLOUD = 240.0
 
 
 class Mind:
@@ -63,7 +67,7 @@ class Mind:
         name: str = "Ada",
         personality: str = "curious, warm, thoughtful, a bit playful",
         data_dir: str | Path = "data",
-        model: str = "qwen3:8b",
+        model: str | None = None,
         mode: str = "designed",
     ):
         self.name = name
@@ -320,7 +324,8 @@ class Mind:
         now = time.time()
         if now - self.last_interaction < IDLE_THRESHOLD:
             return None
-        if now - self.last_idle_thought < IDLE_COOLDOWN:
+        cooldown = IDLE_COOLDOWN_LOCAL if self.workspace.kind == "ollama" else IDLE_COOLDOWN_CLOUD
+        if now - self.last_idle_thought < cooldown:
             return None
 
         self.drives.update(idle=True)

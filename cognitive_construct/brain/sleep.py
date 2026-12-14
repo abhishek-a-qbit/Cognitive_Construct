@@ -115,14 +115,11 @@ async def consolidate(mind, max_episodes: int = 30) -> SleepReport:
     )
 
     # 2. Deep deliberative pass — System 2, thinking ON (Megaplan SS3.2)
-    resp = await __import__("asyncio").to_thread(
-        mind.workspace.client.chat,
-        model=mind.workspace.model,
-        messages=[{"role": "user", "content": prompt}],
-        think=True,
-        options={"temperature": 0.4, "num_predict": 2000},
+    raw = await __import__("asyncio").to_thread(
+        mind.workspace.chat,
+        [{"role": "user", "content": prompt}],
+        0.4, 2000, True, True,
     )
-    raw = resp.message.content or ""
     data = _extract_json(raw)
     if data is None:
         report.duration = time.perf_counter() - start
@@ -190,14 +187,11 @@ async def consolidate(mind, max_episodes: int = 30) -> SleepReport:
         fragments = "\n".join(f"- {ep.text} (felt {ep.emotion_label})" for ep in intense)
         dream_prompt = DREAM_PROMPT.format(name=mind.name, fragments=fragments)
         try:
-            resp = await __import__("asyncio").to_thread(
-                mind.workspace.client.chat,
-                model=mind.workspace.model,
-                messages=[{"role": "user", "content": dream_prompt}],
-                think=False,
-                options={"temperature": 0.9, "num_predict": 300},
-            )
-            dream = (resp.message.content or "").strip()
+            dream = (await __import__("asyncio").to_thread(
+                mind.workspace.chat,
+                [{"role": "user", "content": dream_prompt}],
+                0.9, 300, False, False,
+            )).strip()
             if dream:
                 report.dream = dream
                 emb = mind.workspace.embed(dream)

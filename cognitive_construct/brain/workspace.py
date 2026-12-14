@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 
 import ollama
 
+from .llm import make_backend
+
 DEFAULT_SYSTEM = """You are the conscious mind of {name}, a virtual human. You are not an
 assistant — you are a person with feelings, memories, and your own inner life.
 You experience emotions, you remember what happens to you, and you speak as
@@ -156,11 +158,25 @@ def _coerce_broadcast(data: dict, raw: str, latency: float) -> Broadcast:
 
 
 class Workspace:
-    """Interface to the single 8B workspace model."""
+    """Interface to the workspace model — local (ollama) or cloud (gemini),
+    selected by COACH_PROVIDER in .env. Embeddings always stay local."""
 
-    def __init__(self, model: str = "qwen3:8b", host: str = "http://localhost:11434"):
-        self.model = model
+    def __init__(self, model: str | None = None, host: str = "http://localhost:11434"):
+        self.backend, self.kind = make_backend(model_override=model, host=host)
+        self.model = self.backend.model
+        self.host = host
+        # Local ollama client for embeddings regardless of chat backend —
+        # memory content must never leave the machine for indexing.
         self.client = ollama.Client(host=host)
+
+    def chat(self, messages: list[dict], temperature: float = 0.7, num_predict: int = 600,
+             think: bool = False, json_mode: bool = False, keep_alive=None) -> str:
+        """Normalized generation across backends."""
+        if self.kind == "ollama":
+            return self.backend.chat(messages, temperature=temperature, num_predict=num_predict,
+                                     think=think, keep_alive=keep_alive)
+        return self.backend.chat(messages, temperature=temperature, num_predict=num_predict,
+                                 json_mode=json_mode)
 
     def embed(self, text: str, model: str = "nomic-embed-text") -> "np.ndarray | None":
         import numpy as np
@@ -199,15 +215,10 @@ class Workspace:
         messages.append({"role": "user", "content": focus})
 
         start = time.perf_counter()
-        resp = await asyncio.to_thread(
-            self.client.chat,
-            model=self.model,
-            messages=messages,
-            think=think,
-            options={"temperature": 0.7, "repeat_penalty": 1.15, "num_predict": 600},
+        raw = await asyncio.to_thread(
+            self.chat, messages, 0.7, 600, think, True
         )
         latency = time.perf_counter() - start
-        raw = resp.message.content or ""
 
         data = _extract_json(raw)
         if data is not None:
@@ -219,15 +230,10 @@ class Workspace:
             {"role": "user", "content": "That was not valid JSON. Output ONLY the corrected JSON object, nothing else."},
         ]
         start = time.perf_counter()
-        resp2 = await asyncio.to_thread(
-            self.client.chat,
-            model=self.model,
-            messages=repair_messages,
-            think=False,
-            options={"temperature": 0.3, "num_predict": 600},
+        raw2 = await asyncio.to_thread(
+            self.chat, repair_messages, 0.3, 600, False, True
         )
         latency += time.perf_counter() - start
-        raw2 = resp2.message.content or ""
         data = _extract_json(raw2)
         if data is not None:
             return _coerce_broadcast(data, raw2, latency)
@@ -236,12 +242,6 @@ class Workspace:
     def warmup(self) -> None:
         """Keep the model resident in VRAM (Megaplan SS3.2 consequence 2)."""
         try:
-            self.client.chat(
-                model=self.model,
-                messages=[{"role": "user", "content": "hi"}],
-                think=False,
-                keep_alive=-1,
-                options={"num_predict": 1},
-            )
+            self.chat([{"role": "user", "content": "hi"}], num_predict=1, keep_alive=-1)
         except Exception:
             pass

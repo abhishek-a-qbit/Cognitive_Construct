@@ -49,7 +49,7 @@ async def main() -> None:
     parser.add_argument("--name", default="Ada")
     parser.add_argument("--personality", default="curious, warm, thoughtful, a bit playful")
     parser.add_argument("--data", default="data")
-    parser.add_argument("--model", default="qwen3:8b")
+    parser.add_argument("--model", default=None)
     args = parser.parse_args()
 
     mind = Mind(name=args.name, personality=args.personality, data_dir=args.data, model=args.model)
