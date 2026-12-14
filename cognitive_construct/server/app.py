@@ -59,6 +59,21 @@ async def state():
     return mind.status()
 
 
+async def speak(ws: WebSocket, text: str):
+    """Synthesize speech + Rhubarb visemes and stream both to the client."""
+    wav = await asyncio.to_thread(
+        get_tts().synthesize, text,
+        mind.affect.valence, mind.affect.arousal,
+    )
+    if wav:
+        # Rhubarb viseme track first, so the client has it before playback
+        from cognitive_construct.voice.lipsync import visemes_for_wav
+        visemes = await visemes_for_wav(wav)
+        if visemes:
+            await ws.send_json({"type": "visemes", "cues": visemes})
+        await ws.send_bytes(wav)
+
+
 async def idle_loop(ws: WebSocket):
     """Push unprompted idle cognition to the client when the mind wanders."""
     try:
@@ -71,7 +86,10 @@ async def idle_loop(ws: WebSocket):
                     "say": bc.say,
                     "inner": bc.inner_thought,
                     "latency": round(bc.latency, 1),
+                    "expression": bc.expression,
                 })
+                if bc.say:
+                    await speak(ws, bc.say)
                 await ws.send_json({"type": "state", "state": mind.status()})
     except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
         pass
@@ -92,17 +110,7 @@ async def respond(ws: WebSocket, text: str, lock: asyncio.Lock, voice: bool):
         "expression": bc.expression,
     })
     if voice and bc.say:
-        wav = await asyncio.to_thread(
-            get_tts().synthesize, bc.say,
-            mind.affect.valence, mind.affect.arousal,
-        )
-        if wav:
-            # Rhubarb viseme track first, so the client has it before playback
-            from cognitive_construct.voice.lipsync import visemes_for_wav
-            visemes = await visemes_for_wav(wav)
-            if visemes:
-                await ws.send_json({"type": "visemes", "cues": visemes})
-            await ws.send_bytes(wav)
+        await speak(ws, bc.say)
     await ws.send_json({"type": "state", "state": mind.status()})
 
 
