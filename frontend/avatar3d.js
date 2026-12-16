@@ -150,21 +150,10 @@ const Avatar = (() => {
       return;
     }
 
-    // Frame from reality: measure the actual model. We want the head crown
-    // near the top of frame with breathing room, shoulders visible at the
-    // bottom — whatever her height, whatever the model.
-    try {
-      model.updateMatrixWorld(true); // without this the bounds are pre-transform garbage
-      const bbox = new THREE.Box3().setFromObject(model);
-      const crown = bbox.max.y;                     // top of her head/hair
-      const span = 0.42;                            // visible vertical metres — head+shoulders
-      const marginTop = 0.07;                       // air above the hair
-      const dist = (span / 2) / Math.tan((camera.fov * Math.PI / 180) / 2);
-      const centerY = crown - marginTop - span / 2;
-      frameBase = { x: 0, y: centerY, z: Math.max(0.5, dist) };
-    } catch (e) {
-      frameBase = { x: 0, y: 1.48, z: 0.75 };
-    }
+    // User-verified framing for the current avatar (dialled in live with the
+    // control pad, 2026-12-14). If the model is ever swapped, re-tune with the
+    // pad and replace these constants.
+    frameBase = { x: 0.02, y: 1.482, z: 1.052 };
 
     // idle animation — retargeted clip. Only binds on the RPM skeleton; on
     // foreign rigs (Avaturn/Mixamo) it fails harmlessly and procedural
