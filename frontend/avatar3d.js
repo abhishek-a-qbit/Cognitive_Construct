@@ -36,6 +36,30 @@ const Avatar = (() => {
   const mouse = { x: 0, y: 0 };
   let blinkAt = 0, blinkT = -1;
 
+  // ---- framing debug mode ----
+  // arrows: shift · +/-: zoom · F: print values to console for baking in
+  let frameBase = null;
+  const frameAdj = { x: 0, y: 0, z: 0 };
+  document.addEventListener('keydown', (ev) => {
+    if (ev.target && ev.target.tagName === 'INPUT') return;
+    const step = ev.shiftKey ? 0.05 : 0.01;
+    let used = true;
+    if (ev.key === 'ArrowUp') frameAdj.y += step;
+    else if (ev.key === 'ArrowDown') frameAdj.y -= step;
+    else if (ev.key === 'ArrowLeft') frameAdj.x -= step;
+    else if (ev.key === 'ArrowRight') frameAdj.x += step;
+    else if (ev.key === '+' || ev.key === '=') frameAdj.z -= step * 2; // closer
+    else if (ev.key === '-' || ev.key === '_') frameAdj.z += step * 2; // farther
+    else if (ev.key === 'f' || ev.key === 'F') {
+      if (frameBase) console.log('FRAMING:', JSON.stringify({
+        x: +(frameBase.x + frameAdj.x).toFixed(3),
+        y: +(frameBase.y + frameAdj.y).toFixed(3),
+        z: +(frameBase.z + frameAdj.z).toFixed(3),
+      }));
+    } else used = false;
+    if (used) ev.preventDefault();
+  });
+
   // Rhubarb shape → Oculus viseme blendshape (+ jaw fallback weight)
   const VISEME_MAP = {
     A: { viseme_PP: 1.0 },                          // closed (m/b/p)
@@ -137,9 +161,10 @@ const Avatar = (() => {
       const marginTop = 0.07;                       // air above the hair
       const dist = (span / 2) / Math.tan((camera.fov * Math.PI / 180) / 2);
       const centerY = crown - marginTop - span / 2;
-      camera.position.set(0, centerY, Math.max(0.5, dist));
-      camera.lookAt(0, centerY, 0);
-    } catch (e) {}
+      frameBase = { x: 0, y: centerY, z: Math.max(0.5, dist) };
+    } catch (e) {
+      frameBase = { x: 0, y: 1.48, z: 0.75 };
+    }
 
     // idle animation — retargeted clip. Only binds on the RPM skeleton; on
     // foreign rigs (Avaturn/Mixamo) it fails harmlessly and procedural
@@ -166,6 +191,16 @@ const Avatar = (() => {
     const dt = clock.getDelta();
     const t = clock.elapsedTime;
     if (mixer) mixer.update(dt);
+
+    // live framing: computed base + keyboard adjustments (debug mode)
+    if (frameBase) {
+      camera.position.set(
+        frameBase.x + frameAdj.x,
+        frameBase.y + frameAdj.y,
+        Math.max(0.2, frameBase.z + frameAdj.z)
+      );
+      camera.lookAt(frameBase.x + frameAdj.x, frameBase.y + frameAdj.y, 0);
+    }
 
     // ---- gaze: eyes lead, head follows a little — quintessentially human
     const gazeX = mouse.x * 0.5, gazeY = -mouse.y * 0.3;
