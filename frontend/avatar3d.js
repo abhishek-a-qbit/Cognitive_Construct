@@ -178,6 +178,42 @@ const Avatar = (() => {
       }
     } catch (e) { /* no idle — procedural sway still gives life */ }
 
+    // ---- framing control pad: visible buttons, same adjustments ----
+    const pad = document.createElement('div');
+    pad.id = 'frame-pad';
+    pad.innerHTML = `
+      <button data-a="y+" title="up">↑</button>
+      <div>
+        <button data-a="x-" title="left">←</button>
+        <button data-a="z-" title="zoom in">＋</button>
+        <button data-a="z+" title="zoom out">－</button>
+        <button data-a="x+" title="right">→</button>
+      </div>
+      <button data-a="y-" title="down">↓</button>
+      <button data-a="print" title="print framing to console" style="width:auto;padding:2px 8px;font-size:10px">print</button>`;
+    container.style.position = 'relative';
+    container.appendChild(pad);
+    pad.addEventListener('click', (ev) => {
+      const a = ev.target && ev.target.dataset ? ev.target.dataset.a : null;
+      if (!a) return;
+      const step = 0.02;
+      if (a === 'y+') frameAdj.y += step;
+      else if (a === 'y-') frameAdj.y -= step;
+      else if (a === 'x-') frameAdj.x -= step;
+      else if (a === 'x+') frameAdj.x += step;
+      else if (a === 'z-') frameAdj.z -= step * 2;
+      else if (a === 'z+') frameAdj.z += step * 2;
+      else if (a === 'print' && frameBase) {
+        const v = {
+          x: +(frameBase.x + frameAdj.x).toFixed(3),
+          y: +(frameBase.y + frameAdj.y).toFixed(3),
+          z: +(frameBase.z + frameAdj.z).toFixed(3),
+        };
+        console.log('FRAMING:', JSON.stringify(v));
+        ev.target.textContent = JSON.stringify(v);
+      }
+    });
+
     document.addEventListener('mousemove', (ev) => {
       mouse.x = (ev.clientX / window.innerWidth) * 2 - 1;
       mouse.y = (ev.clientY / window.innerHeight) * 2 - 1;
