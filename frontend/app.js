@@ -272,11 +272,43 @@ micBtn.onclick = async () => {
   }
 };
 
+// ---------- rich rendering: markdown + LaTeX math ----------
+// Pipeline matters: extract math FIRST (its underscores/braces would otherwise
+// be mangled as markdown), escape HTML in the remaining text (safety), run the
+// markdown renderer, then substitute math back as rendered KaTeX.
+function renderRich(text) {
+  if (typeof marked === 'undefined' || typeof katex === 'undefined') return escapeHtml(text);
+  const math = [];
+  let s = String(text);
+  s = s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g,
+    (m, dd, db, il, d) => {
+      const tex = dd ?? db ?? il ?? d;
+      const display = (dd != null || db != null);
+      math.push({ tex, display });
+      return '@@MATH' + (math.length - 1) + '@@';
+    });
+  let html;
+  try {
+    html = marked.parse(escapeHtml(s), { breaks: true });
+  } catch (e) {
+    return escapeHtml(text);
+  }
+  return html.replace(/@@MATH(\d+)@@/g, (m, i) => {
+    const item = math[+i];
+    if (!item) return m;
+    try {
+      return katex.renderToString(item.tex, { displayMode: item.display, throwOnError: false });
+    } catch (e) {
+      return escapeHtml(item.tex);
+    }
+  });
+}
+
 // ---------- chat rendering ----------
 function addUserMessage(text, spoken = false) {
   const div = document.createElement('div');
   div.className = 'msg user';
-  div.innerHTML = `<div class="bubble">${escapeHtml(text)}${spoken ? ' <span class="spoken-tag">🎙</span>' : ''}</div>`;
+  div.innerHTML = `<div class="bubble">${renderRich(text)}${spoken ? ' <span class="spoken-tag">🎙</span>' : ''}</div>`;
   messagesEl.appendChild(div);
   scroll();
 }
@@ -285,7 +317,7 @@ function addHerMessage(say, inner, unprompted) {
   const div = document.createElement('div');
   div.className = 'msg her' + (unprompted ? ' unprompted' : '');
   let html = '';
-  if (say) html += `<div class="bubble">${escapeHtml(say)}</div>`;
+  if (say) html += `<div class="bubble">${renderRich(say)}</div>`;
   else html += `<div class="bubble" style="opacity:0.6"><i>*she is silent*</i></div>`;
   if (inner) html += `<div class="inner">${escapeHtml(inner)}</div>`;
   div.innerHTML = html;
