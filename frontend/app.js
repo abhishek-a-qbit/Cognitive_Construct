@@ -52,12 +52,14 @@ function playWav(arraybuffer) {
     currentSource = src;
     playing = true;
     // viseme timeline (rhubarb) if the server sent one for this clip
+    // amplitude sampling ALWAYS runs — even in viseme mode the 3D driver
+    // uses the loudness envelope to modulate articulation intensity
+    lipSyncLoop();
     if (pendingVisemes && pendingVisemes.length) {
       visemePlayback(pendingVisemes, audioCtx.currentTime);
       pendingVisemes = null;
     } else {
       Avatar.clearVisemes();
-      lipSyncLoop();
     }
     src.onended = () => {
       playing = false;
