@@ -21,7 +21,7 @@ const Avatar = (() => {
 
   let renderer, scene, camera, clock;
   let model = null, mixer = null;
-  let headBone = null, neckBone = null, leftEye = null, rightEye = null;
+  let headBone = null, neckBone = null, leftEye = null, rightEye = null, spineBone = null;
   let morphMesh = null, morphDict = null, morphInfluences = null;
 
   // live state
@@ -97,10 +97,14 @@ const Avatar = (() => {
 
       model.traverse((o) => {
         if (o.isBone) {
-          if (o.name === 'Head') headBone = o;
-          else if (o.name === 'Neck') neckBone = o;
-          else if (o.name === 'LeftEye') leftEye = o;
-          else if (o.name === 'RightEye') rightEye = o;
+          // skeleton-agnostic: RPM uses bare names (Head, LeftEye), Avaturn and
+          // Mixamo-derived rigs prefix (mixamorig:Head) — match by suffix
+          const n = o.name.toLowerCase();
+          if (n.endsWith('head')) headBone = o;
+          else if (n.endsWith('neck')) neckBone = o;
+          else if (n.endsWith('lefteye')) leftEye = o;
+          else if (n.endsWith('righteye')) rightEye = o;
+          else if (n.includes('spine')) spineBone = o;  // last match wins → upper chest
         }
         // grab the first mesh that actually carries morph targets
         if (!morphMesh && o.morphTargetDictionary && Object.keys(o.morphTargetDictionary).length) {
@@ -116,7 +120,9 @@ const Avatar = (() => {
       return;
     }
 
-    // idle animation — retargeted clip, same RPM skeleton
+    // idle animation — retargeted clip. Only binds on the RPM skeleton; on
+    // foreign rigs (Avaturn/Mixamo) it fails harmlessly and procedural
+    // breathing + sway carry the idle life instead.
     try {
       const idleGltf = await new Promise((res, rej) => loader.load(IDLE_PATH, res, undefined, rej));
       if (idleGltf.animations.length) {
@@ -152,6 +158,10 @@ const Avatar = (() => {
       headBone.rotation.x += (-mouse.y * 0.10 - headBone.rotation.x) * 0.05;
       // micro-sway on top — never perfectly still
       headBone.rotation.z = Math.sin(t * 0.6) * 0.012;
+    }
+    // procedural breath — the chest rises slowly, ~14 times a minute at rest
+    if (spineBone && !mixer) {
+      spineBone.rotation.x = Math.sin(t * 1.5) * 0.008;
     }
 
     // ---- blinking: randomized intervals, ~140ms lid close-open
