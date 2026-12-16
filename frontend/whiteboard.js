@@ -16,6 +16,20 @@ const Whiteboard = (() => {
     htmlLayer = document.getElementById('wb-html');
     document.getElementById('wb-close').addEventListener('click', () => show(false));
     document.getElementById('wb-open').addEventListener('click', () => show(true));
+
+    const minBtn = document.getElementById('wb-min');
+    minBtn.addEventListener('click', () => {
+      const minimized = panel.classList.toggle('minimized');
+      minBtn.textContent = minimized ? '□' : '—';
+      minBtn.title = minimized ? 'restore' : 'minimize';
+    });
+
+    const expBtn = document.getElementById('wb-expand');
+    expBtn.addEventListener('click', () => {
+      const expanded = panel.classList.toggle('expanded');
+      expBtn.textContent = expanded ? '⤡' : '⤢';
+      expBtn.title = expanded ? 'shrink' : 'expand';
+    });
   }
 
   function show(v) {

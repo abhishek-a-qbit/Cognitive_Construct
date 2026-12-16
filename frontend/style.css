@@ -317,14 +317,26 @@ body {
   font-family: 'Segoe UI', sans-serif;
   border-bottom: 1px solid #23252e;
 }
-#wb-close {
+#wb-controls { display: flex; gap: 6px; }
+#wb-controls button {
   background: none;
   border: none;
   color: var(--dim);
-  font-size: 18px;
+  font-size: 15px;
   cursor: pointer;
+  padding: 0 4px;
 }
-#wb-close:hover { color: var(--text); }
+#wb-controls button:hover { color: var(--text); }
+
+#whiteboard.expanded { width: 88vw; max-width: none; }
+
+#whiteboard.minimized {
+  height: auto;
+  width: 220px;
+  border-bottom: 1px solid #23252e;
+  border-radius: 0 0 0 8px;
+}
+#whiteboard.minimized #wb-canvas { display: none; }
 
 #wb-canvas {
   position: relative;

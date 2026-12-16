@@ -108,19 +108,51 @@ function lipSyncLoop() {
   requestAnimationFrame(lipSyncLoop);
 }
 
+// ---------- text/voice synchronization ----------
+// Her words are generated seconds before the voice finishes synthesizing.
+// Hold the text bubble back until the audio actually arrives, so reading
+// and hearing happen together — like watching a person speak.
+let pendingSay = null;   // {msg, unprompted, timer}
+
+function flushPendingSay() {
+  if (!pendingSay) return;
+  hideThinking();
+  clearTimeout(pendingSay.timer);
+  const { msg, unprompted } = pendingSay;
+  pendingSay = null;
+  if (msg.say || msg.inner) addHerMessage(msg.say, msg.inner, unprompted);
+  if (msg.expression) Avatar.setExpression(msg.expression);
+  if (msg.whiteboard) Whiteboard.render(msg.whiteboard);
+}
+
+function holdSayUntilVoice(msg, unprompted) {
+  if (pendingSay) flushPendingSay(); // never let two utterances queue up
+  const voiceExpected = msg.say && !paused;
+  if (!voiceExpected) {
+    hideThinking();
+    // silence-only inner life, or hushed audio — nothing to wait for
+    if (msg.say) addHerMessage(msg.say, msg.inner, unprompted);
+    else if (msg.inner) addSystem(`⟨her mind wanders⟩ ${msg.inner}`);
+    if (msg.expression) Avatar.setExpression(msg.expression);
+    if (msg.whiteboard) Whiteboard.render(msg.whiteboard);
+    return;
+  }
+  pendingSay = msg ? { msg, unprompted, timer: setTimeout(flushPendingSay, 15000) } : null;
+}
+
 // ---------- websocket ----------
 ws.onmessage = (ev) => {
-  if (ev.data instanceof ArrayBuffer) { if (!paused) playWav(ev.data); return; }
+  if (ev.data instanceof ArrayBuffer) {
+    if (!paused) { flushPendingSay(); playWav(ev.data); }
+    else flushPendingSay();
+    return;
+  }
   const msg = JSON.parse(ev.data);
 
   if (msg.type === 'say') {
-    hideThinking();
-    addHerMessage(msg.say, msg.inner, false);
-    if (msg.expression) Avatar.setExpression(msg.expression);
-    if (msg.whiteboard) Whiteboard.render(msg.whiteboard);
+    holdSayUntilVoice(msg, false);
   } else if (msg.type === 'idle') {
-    if (msg.say) addHerMessage(msg.say, msg.inner, true);
-    else if (msg.inner) addSystem(`⟨her mind wanders⟩ ${msg.inner}`);
+    holdSayUntilVoice(msg, true);
   } else if (msg.type === 'visemes') {
     pendingVisemes = msg.cues;
   } else if (msg.type === 'hearing') {
