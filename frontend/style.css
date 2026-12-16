@@ -286,3 +286,82 @@ body {
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: #2a2d38; border-radius: 4px; }
+
+/* ---- her whiteboard ---- */
+#whiteboard {
+  position: fixed;
+  right: 0;
+  top: 0;
+  height: 100vh;
+  width: 44vw;
+  max-width: 640px;
+  background: #13151c;
+  border-left: 1px solid #23252e;
+  transform: translateX(100%);
+  transition: transform 0.35s ease;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+}
+#whiteboard.visible { transform: translateX(0); }
+
+#wb-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--dim);
+  font-family: 'Segoe UI', sans-serif;
+  border-bottom: 1px solid #23252e;
+}
+#wb-close {
+  background: none;
+  border: none;
+  color: var(--dim);
+  font-size: 18px;
+  cursor: pointer;
+}
+#wb-close:hover { color: var(--text); }
+
+#wb-canvas {
+  position: relative;
+  flex: 1;
+  margin: 12px;
+  background:
+    linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+  background-size: 5% 5%;
+  border-radius: 8px;
+  overflow: hidden;
+}
+#wb-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#wb-html { position: absolute; inset: 0; }
+#wb-html > div { position: absolute; }
+
+.wb-text { color: #cfd2dd; font-size: 15px; }
+.wb-text.large { font-size: 20px; color: #e5e7ef; }
+.wb-latex { color: #d8c8f0; font-size: 17px; }
+.wb-plot-label {
+  font-size: 10px;
+  color: #6a6d7a;
+  font-family: 'Segoe UI', sans-serif;
+}
+
+#wb-open {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  z-index: 49;
+  background: none;
+  border: 1px solid #333;
+  color: var(--dim);
+  padding: 6px 12px;
+  border-radius: 14px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+}
+#wb-open.hidden { display: none; }

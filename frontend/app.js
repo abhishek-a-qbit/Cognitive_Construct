@@ -117,6 +117,7 @@ ws.onmessage = (ev) => {
     hideThinking();
     addHerMessage(msg.say, msg.inner, false);
     if (msg.expression) Avatar.setExpression(msg.expression);
+    if (msg.whiteboard) Whiteboard.render(msg.whiteboard);
   } else if (msg.type === 'idle') {
     if (msg.say) addHerMessage(msg.say, msg.inner, true);
     else if (msg.inner) addSystem(`⟨her mind wanders⟩ ${msg.inner}`);

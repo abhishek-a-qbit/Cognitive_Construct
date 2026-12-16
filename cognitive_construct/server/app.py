@@ -113,6 +113,7 @@ async def respond(ws: WebSocket, text: str, lock: asyncio.Lock, voice: bool):
         "inner": bc.inner_thought,
         "latency": round(bc.latency, 1),
         "expression": bc.expression,
+        "whiteboard": bc.whiteboard,
     })
     if voice and bc.say:
         await speak(ws, bc.say)

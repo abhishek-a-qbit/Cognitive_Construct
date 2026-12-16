@@ -74,8 +74,22 @@ Respond ONLY with a JSON object in exactly this shape (no markdown, no commentar
     "user_state_hypothesis": "your current best guess about how the user feels about you"
   }},
   "drive_effects": {{"social": 0.0, "curiosity": 0.0, "competence": 0.0}},
-  "expression": {{"valence": 0.0, "arousal": 0.3, "display": "neutral"}}
+  "expression": {{"valence": 0.0, "arousal": 0.3, "display": "neutral"}},
+  "whiteboard": null
 }}
+
+WHITEBOARD — optional, use ONLY when genuinely explaining something visual
+(mathematics, physics, diagrams, structured ideas). Omit it or null otherwise.
+It is an array of operations in drawing order, using a 100x100 coordinate
+space (x right, y down):
+  {{"op": "clear"}}                                    — wipe the board (use when starting a new topic)
+  {{"op": "text", "x": 5, "y": 5, "text": "Newton's laws", "size": "large"}}
+  {{"op": "latex", "x": 5, "y": 15, "tex": "F = ma"}}  — rendered equation
+  {{"op": "line", "x1": 10, "y1": 30, "x2": 80, "y2": 30}}  — also arrows: add "arrow": true
+  {{"op": "plot", "x": 10, "y": 35, "w": 80, "h": 45, "fn": "sin(x)", "xmin": -6.28, "xmax": 6.28, "label": "sin x"}}
+  {{"op": "circle", "cx": 50, "cy": 60, "r": 10}}
+Rules: few clean elements beat clutter. Label your axes and diagrams.
+Build explanations progressively — clear when the topic changes.
 
 Rules:
 - goal_congruence, intensity, importance, valence in [-1,1] or [0,1] as appropriate.
@@ -108,6 +122,7 @@ class Broadcast:
     prediction_update: dict
     drive_effects: dict
     expression: dict
+    whiteboard: list | None = None
     raw: str = ""
     parse_ok: bool = True
     latency: float = 0.0
@@ -161,6 +176,7 @@ def _coerce_broadcast(data: dict, raw: str, latency: float) -> Broadcast:
         prediction_update=data.get("prediction_update", {}),
         drive_effects=data.get("drive_effects", {}),
         expression=data.get("expression", {}),
+        whiteboard=data.get("whiteboard") if isinstance(data.get("whiteboard"), list) else None,
         raw=raw,
         parse_ok=True,
         latency=latency,

@@ -47,12 +47,24 @@
       <input id="input" type="text" placeholder="or type something…" autocomplete="off" autofocus>
     </form>
   </main>
+  <button id="wb-open" class="hidden" title="open her whiteboard">◧ board</button>
+  <aside id="whiteboard">
+    <div id="wb-header">
+      <span>her whiteboard</span>
+      <button id="wb-close" title="close">×</button>
+    </div>
+    <div id="wb-canvas">
+      <svg id="wb-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+      <div id="wb-html"></div>
+    </div>
+  </aside>
 </div>
 <script src="/static/vendor/katex/katex.min.js"></script>
 <script src="/static/vendor/marked.min.js"></script>
 <script src="/static/vendor/three.min.js"></script>
 <script src="/static/vendor/GLTFLoader.js"></script>
 <script src="/static/avatar3d.js"></script>
+<script src="/static/whiteboard.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
