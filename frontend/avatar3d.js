@@ -72,10 +72,12 @@ const Avatar = (() => {
     scene = new THREE.Scene();
     clock = new THREE.Clock();
 
-    // head-and-shoulders portrait framing, like a video call
+    // head-and-shoulders portrait framing, like a video call.
+    // Height guesses are wrong for every model sooner or later — the real
+    // framing is computed from the mesh bounds after load (see frameModel).
     camera = new THREE.PerspectiveCamera(32, 1, 0.05, 20);
-    camera.position.set(0, 1.52, 0.62);
-    camera.lookAt(0, 1.5, 0);
+    camera.position.set(0, 1.52, 0.75);
+    camera.lookAt(0, 1.48, 0);
 
     // soft studio light — warm key, cool fill
     scene.add(new THREE.HemisphereLight(0xfff5ee, 0x223344, 0.9));
@@ -123,6 +125,20 @@ const Avatar = (() => {
       container.innerHTML = '<div style="color:#777;font-style:italic;padding:40px">(the 3D model failed to load — check console)</div>';
       return;
     }
+
+    // Frame from reality: measure the actual model. We want the head crown
+    // near the top of frame with breathing room, shoulders visible at the
+    // bottom — whatever her height, whatever the model.
+    try {
+      const bbox = new THREE.Box3().setFromObject(model);
+      const crown = bbox.max.y;                     // top of her head/hair
+      const neckY = crown - 0.42;                   // ~bottom of chin/neck
+      const span = 0.5;                             // visible vertical metres
+      const dist = (span / 2) / Math.tan((camera.fov * Math.PI / 180) / 2);
+      const centerY = crown - 0.16 - span / 2 + 0.08; // crown sits just below frame top
+      camera.position.set(0, centerY + 0.02, Math.max(0.55, dist));
+      camera.lookAt(0, centerY, 0);
+    } catch (e) {}
 
     // idle animation — retargeted clip. Only binds on the RPM skeleton; on
     // foreign rigs (Avaturn/Mixamo) it fails harmlessly and procedural
