@@ -130,13 +130,14 @@ const Avatar = (() => {
     // near the top of frame with breathing room, shoulders visible at the
     // bottom — whatever her height, whatever the model.
     try {
+      model.updateMatrixWorld(true); // without this the bounds are pre-transform garbage
       const bbox = new THREE.Box3().setFromObject(model);
       const crown = bbox.max.y;                     // top of her head/hair
-      const neckY = crown - 0.42;                   // ~bottom of chin/neck
-      const span = 0.5;                             // visible vertical metres
+      const span = 0.42;                            // visible vertical metres — head+shoulders
+      const marginTop = 0.07;                       // air above the hair
       const dist = (span / 2) / Math.tan((camera.fov * Math.PI / 180) / 2);
-      const centerY = crown - 0.16 - span / 2 + 0.08; // crown sits just below frame top
-      camera.position.set(0, centerY + 0.02, Math.max(0.55, dist));
+      const centerY = crown - marginTop - span / 2;
+      camera.position.set(0, centerY, Math.max(0.5, dist));
       camera.lookAt(0, centerY, 0);
     } catch (e) {}
 
