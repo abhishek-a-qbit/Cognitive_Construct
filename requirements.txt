@@ -1,20 +1,22 @@
 # Core server & async
-fastapi>=0.115.0,<0.116
-uvicorn[standard]>=0.32.0,<0.33
-websockets>=14.0,<15.0
+fastapi>=0.165,<0.166
+uvicorn[standard]>=0.55,<0.56
+websockets>=17.4,<18.0
 
-# LLM orchestration
-ollama>=0.4.0,<0.5
+# LLM orchestration — workspace backend is pluggable (brain/llm.py)
+ollama>=0.6.5,<0.7          # local embeddings (always) + optional local workspace model
+httpx>=0.29,<0.30           # Gemini REST client
+python-dotenv>=1.2,<2.0     # COACH_PROVIDER / COACH_MODEL / GEMINI_API_KEY from .env
 
 # Memory & data
-numpy>=2.1.0,<3.0
-sqlite-vec>=0.1.6,<0.2
-pyyaml>=6.0.2,<7.0
+numpy>=2.5,<3.0
+pyyaml>=6.0.4,<7.0
 
 # Voice (Phase 3)
-piper-tts>=1.9,<2.0
-faster-whisper>=1.1,<2.0
-onnxruntime>=1.20,<2.0
+kokoro-onnx>=0.4.7,<0.5     # TTS (primary)
+piper-tts>=1.9.1,<2.0       # TTS (fallback)
+faster-whisper>=1.2.1,<2.0  # STT
+onnxruntime>=1.32,<2.0
 
 # Testing & dev
 pytest>=8.3.0,<9.0

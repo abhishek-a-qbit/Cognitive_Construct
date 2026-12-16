@@ -1,13 +1,15 @@
 """Sleep & memory consolidation (Megaplan SS4.2.12) — System 2 cognition.
 
 Runs when the user is away. This is deliberately SLOW, deliberative thinking
-(qwen3 think=true): replay the day, distill semantic facts, learn routines,
+(System 2 — on ollama/qwen3 the think flag is enabled; cloud backends ignore
+it and simply get a long, low-temperature pass): replay the day, distill semantic facts, learn routines,
 weaken redundant traces, rewrite the narrative self, drift personality
 (blank-slate mode), and dream.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -115,7 +117,7 @@ async def consolidate(mind, max_episodes: int = 30) -> SleepReport:
     )
 
     # 2. Deep deliberative pass — System 2, thinking ON (Megaplan SS3.2)
-    raw = await __import__("asyncio").to_thread(
+    raw = await asyncio.to_thread(
         mind.workspace.chat,
         [{"role": "user", "content": prompt}],
         0.4, 2000, True, True,
@@ -133,7 +135,7 @@ async def consolidate(mind, max_episodes: int = 30) -> SleepReport:
             obj = str(f.get("object", ""))
             if not obj:
                 continue
-            emb = mind.workspace.embed(f"{subject} {predicate} {obj}")
+            emb = await asyncio.to_thread(mind.workspace.embed, f"{subject} {predicate} {obj}")
             mind.semantic.add(subject, predicate, obj, float(f.get("confidence", 0.6)), emb,
                               source_episodes=[ep.id for ep in episodes[:5]])
             report.facts_added += 1
@@ -145,7 +147,7 @@ async def consolidate(mind, max_episodes: int = 30) -> SleepReport:
         try:
             trig, rout = str(r.get("trigger", "")), str(r.get("routine", ""))
             if trig and rout:
-                emb = mind.workspace.embed(trig)
+                emb = await asyncio.to_thread(mind.workspace.embed, trig)
                 mind.procedural.learn(trig, rout, emb)
                 report.routines_learned += 1
         except Exception:
@@ -187,14 +189,14 @@ async def consolidate(mind, max_episodes: int = 30) -> SleepReport:
         fragments = "\n".join(f"- {ep.text} (felt {ep.emotion_label})" for ep in intense)
         dream_prompt = DREAM_PROMPT.format(name=mind.name, fragments=fragments)
         try:
-            dream = (await __import__("asyncio").to_thread(
+            dream = (await asyncio.to_thread(
                 mind.workspace.chat,
                 [{"role": "user", "content": dream_prompt}],
                 0.9, 300, False, False,
             )).strip()
             if dream:
                 report.dream = dream
-                emb = mind.workspace.embed(dream)
+                emb = await asyncio.to_thread(mind.workspace.embed, dream)
                 # Dreams are stored as episodes — tagged so they can surface in idle thought
                 mind.memory.encode(
                     text=f"[dream] {dream}",

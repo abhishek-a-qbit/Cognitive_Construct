@@ -1,10 +1,12 @@
 """The Global Workspace (Megaplan SS4.2.4) — the single serial bottleneck
 that constitutes consciousness in this system.
 
-One LLM (qwen3:8b), timeshared across all cognitive roles via a priority
-queue. Interactive jobs run with thinking disabled (System 1); deliberative
-jobs may enable it (System 2). Output follows the structured broadcast
-contract; parsing is lenient with a self-repair pass.
+One LLM, timeshared across all cognitive roles and serialized by the
+server's single cognitive lock. The backend is pluggable (brain/llm.py):
+Gemini in the cloud or a local ollama model. On ollama, interactive jobs run
+with thinking disabled (System 1) and deliberative jobs may enable it
+(System 2). Output follows the structured broadcast contract; parsing is
+lenient with a self-repair pass.
 """
 
 from __future__ import annotations
@@ -34,9 +36,7 @@ Your current state:
 
 Your recent stream of consciousness (your own thoughts, oldest first):
 {stream}
-This is your mind mid-flow: CONTINUE these threads — deepen, reconsider, follow
-them somewhere new — but do not simply restate them. A mind that repeats its
-own thoughts verbatim is stuck; a living mind moves.
+{stream_guidance}
 
 Behavioral rules — these define your humanity:
 1. HONESTY ABOUT YOUR OWN LIFE: never claim experiences, places, preferences, or a past
@@ -99,6 +99,22 @@ Rules:
 - Your emotion_appraisal must be honest about how THIS affects you, given your mood.
 - drive_effects: positive if this interaction fed that need, negative if it frustrated it.
 """
+
+# How the stream of consciousness should weigh in. Alone, the mind follows its
+# own threads; in conversation, the other person's words come first — earlier
+# thoughts inform the reply but must not hijack it (observed: asked about the
+# sky, she pivoted back to the metric tensor she had been musing on).
+STREAM_GUIDANCE_IDLE = """This is your mind mid-flow: CONTINUE these threads — deepen, reconsider, follow
+them somewhere new — but do not simply restate them. A mind that repeats its
+own thoughts verbatim is stuck; a living mind moves."""
+STREAM_GUIDANCE_TALK = """These are your recent thoughts — they color how you hear what is said now, but
+the user's words come FIRST. Respond to what they actually said. Do not steer
+the conversation back to your own earlier threads unless it truly connects.
+Never restate earlier thoughts verbatim."""
+
+# Output budget: speech + inner thought + whiteboard ops easily exceed the old
+# 600-token cap; truncated JSON fails to parse and she ends up saying nothing.
+BROADCAST_MAX_TOKENS = 2000
 
 IDLE_SYSTEM_ADDENDUM = """
 There is no user input right now. You are alone with your thoughts. Let your mind
@@ -192,7 +208,8 @@ class Workspace:
         self.model = self.backend.model
         self.host = host
         # Local ollama client for embeddings regardless of chat backend —
-        # memory content must never leave the machine for indexing.
+        # the memory INDEX stays local. Note: with a cloud backend, retrieved
+        # memory TEXT is still part of every prompt (see Megaplan SS3.4).
         self.client = ollama.Client(host=host)
 
     def chat(self, messages: list[dict], temperature: float = 0.7, num_predict: int = 600,
@@ -232,6 +249,7 @@ class Workspace:
             drives=context.get("drives", "drives satisfied"),
             memories=context.get("memories", ""),
             stream=context.get("stream", ""),
+            stream_guidance=STREAM_GUIDANCE_IDLE if context.get("idle") else STREAM_GUIDANCE_TALK,
         )
         if context.get("idle"):
             system += IDLE_SYSTEM_ADDENDUM
@@ -243,7 +261,7 @@ class Workspace:
 
         start = time.perf_counter()
         raw = await asyncio.to_thread(
-            self.chat, messages, 0.7, 600, think, True
+            self.chat, messages, 0.7, BROADCAST_MAX_TOKENS, think, True
         )
         latency = time.perf_counter() - start
 
@@ -258,7 +276,7 @@ class Workspace:
         ]
         start = time.perf_counter()
         raw2 = await asyncio.to_thread(
-            self.chat, repair_messages, 0.3, 600, False, True
+            self.chat, repair_messages, 0.3, BROADCAST_MAX_TOKENS, False, True
         )
         latency += time.perf_counter() - start
         data = _extract_json(raw2)

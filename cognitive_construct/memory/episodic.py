@@ -151,10 +151,13 @@ class EpisodicMemory:
         query_embedding: np.ndarray | None,
         top_k: int = 4,
         since: float | None = None,
+        reinforce: bool = True,
     ) -> list[Episode]:
         """Similarity x strength x recency x emotion retrieval (Megaplan SS4.2.5).
 
-        Retrieval re-strengthens the memory (spacing effect).
+        Retrieval re-strengthens the memory (spacing effect) — but only when
+        the memory is genuinely recalled. Browsing candidates (reinforce=False)
+        must not count, or whatever is merely *looked at* never decays.
         """
         rows = self.conn.execute("SELECT * FROM episodes").fetchall()
         if not rows:
@@ -183,15 +186,22 @@ class EpisodicMemory:
         for score, ep in scored[:top_k]:
             if score < 0.05:
                 break
-            # Spacing effect: retrieval strengthens the trace
-            new_strength = min(1.0, ep.strength + RETRIEVAL_BOOST * (1 - ep.strength))
-            self.conn.execute(
-                "UPDATE episodes SET strength=?, last_retrieved=?, retrieval_count=? WHERE id=?",
-                (new_strength, now, ep.retrieval_count + 1, ep.id),
-            )
             results.append(ep)
-        self.conn.commit()
+        if reinforce:
+            for ep in results:
+                self.reinforce(ep, commit=False)
+            self.conn.commit()
         return results
+
+    def reinforce(self, ep: Episode, commit: bool = True) -> None:
+        """Spacing effect: actually recalling a memory strengthens the trace."""
+        new_strength = min(1.0, ep.strength + RETRIEVAL_BOOST * (1 - ep.strength))
+        self.conn.execute(
+            "UPDATE episodes SET strength=?, last_retrieved=?, retrieval_count=? WHERE id=?",
+            (new_strength, time.time(), ep.retrieval_count + 1, ep.id),
+        )
+        if commit:
+            self.conn.commit()
 
     def count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM episodes").fetchone()[0]

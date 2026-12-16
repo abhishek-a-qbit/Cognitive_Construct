@@ -1,12 +1,12 @@
 # Cognitive Construct
 
-A human-like artificial mind built on cognitive science — Global Workspace Theory, human memory systems, emotion appraisal, and predictive processing — orchestrated around small (~8B) local LLMs via Ollama, culminating in a voice-interactive virtual human.
+A human-like artificial mind built on cognitive science — Global Workspace Theory, human memory systems, emotion appraisal, and predictive processing — orchestrated around a single LLM "workspace" (Gemini in the cloud, or a local ~8B model via Ollama), embodied as a voice-interactive 3D virtual human.
 
 **Read [Megaplan.md](Megaplan.md) first** — it is the master design document and north star for this project.
 
 ## Status
 
-Phase 0: scaffolding. See Megaplan.md §8 for the roadmap.
+Phases 1–4 functional: text mind, memory & sleep, voice loop, 3D avatar with viseme lip-sync, plus a whiteboard for visual explanations. See Megaplan.md §8.
 
 ## Quickstart
 
@@ -14,12 +14,24 @@ Phase 0: scaffolding. See Megaplan.md §8 for the roadmap.
 python -m venv .venv
 .venv\Scripts\activate        # Windows
 pip install -r requirements.txt
-python scripts/ollama_smoke.py   # requires Ollama running locally with an 8B model pulled
+ollama pull nomic-embed-text     # local embeddings — always required
+python -m cognitive_construct.server.app   # then open http://localhost:8741
 ```
+
+Workspace backend is chosen in `.env`:
+
+```
+COACH_PROVIDER=gemini            # or: ollama
+COACH_MODEL=gemini-3.1-flash-lite
+GEMINI_API_KEY=...
+```
+
+Privacy note: with the Gemini backend, her prompts (including retrieved memories and
+narrative self) are processed by Google. See Megaplan.md §3.4.
 
 ## Hardware target
 
-Designed for a single consumer GPU (RTX 3050 6GB). One quantized 8B workspace model at a time; everything else is cheap heuristic machinery. See Megaplan.md §3.
+Runs on a single consumer laptop (RTX 3050 6GB). With the cloud backend the GPU is free; with the local backend, one quantized 8B workspace model at a time. Everything else — memory, affect, drives, STT, TTS, lip-sync — is local, cheap machinery. See Megaplan.md §3.
 
 ## Voice setup
 

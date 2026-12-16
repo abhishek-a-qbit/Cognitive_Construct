@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
+import re
 import time
 from pathlib import Path
 
@@ -56,6 +58,38 @@ IDLE_THRESHOLD = 45.0
 # think on a metronome), and stretched on cloud backends for quota reasons.
 IDLE_COOLDOWN_LOCAL = (20.0, 60.0)
 IDLE_COOLDOWN_CLOUD = (150.0, 420.0)
+
+# Earned-intimacy guard (code-level, like the question-streak monitor): prompt
+# rules alone lose to the model's romantic-prose priors. Spoken language whose
+# register exceeds the closeness actually earned is caught and regenerated.
+# Private inner thoughts are NOT policed — people may feel things before they
+# have earned the right to say them; restraint is about what is voiced.
+_INTIMACY_TIERS = [
+    # (closeness below which the phrase is overreach, patterns)
+    (0.80, [r"\bsoul ?mates?\b", r"\bmeant to be\b", r"\bmade for each other\b",
+            r"\bdestin(y|ed)\b", r"\bfate\b", r"\bi love you\b", r"\bin love\b"]),
+    (0.55, [r"\bmy heart\b", r"\bour bond\b", r"\bspecial bond\b", r"\bcosmic\b",
+            r"\bwritten in the stars\b", r"\buniverse brought\b", r"\bi adore\b",
+            r"\bcan'?t stop thinking about you\b", r"\bi miss(ed)? you\b"]),
+    (0.35, [r"\bintima(cy|te)\b", r"\beach other'?s (thoughts|minds?|hearts?|souls?)\b",
+            r"\bpull (toward|towards) you\b", r"\bdrawn to you\b", r"\bour connection\b",
+            r"\bconnection between us\b", r"\bshared space\b", r"\bkindred\b"]),
+]
+
+
+def intimacy_overreach(say: str | None, closeness: float) -> str | None:
+    """Return the offending phrase if `say` claims more intimacy than earned."""
+    if not say:
+        return None
+    low = say.lower()
+    for threshold, patterns in _INTIMACY_TIERS:
+        if closeness >= threshold:
+            continue
+        for pat in patterns:
+            m = re.search(pat, low)
+            if m:
+                return m.group(0)
+    return None
 
 
 class Mind:
@@ -108,6 +142,7 @@ class Mind:
         # recent inner thoughts, so each cycle continues the mind's thread
         # rather than starting amnesiac. Persisted — thoughts survive sleep/restart.
         self.thought_stream: list[dict] = []  # {"ts", "thought", "trigger"}
+        self._pred_emb_cache: tuple[str, np.ndarray | None] = ("", None)
 
         self._load_state()
 
@@ -161,7 +196,9 @@ class Mind:
         """Prediction error: distance between input and what we expected (SS4.2.2)."""
         if not self.prediction or embedding is None:
             return 0.5  # no prediction = moderate novelty
-        pred_emb = self.workspace.embed(self.prediction)
+        if self._pred_emb_cache[0] != self.prediction:
+            self._pred_emb_cache = (self.prediction, self.workspace.embed(self.prediction))
+        pred_emb = self._pred_emb_cache[1]
         if pred_emb is None:
             return 0.5
         denom = np.linalg.norm(embedding) * np.linalg.norm(pred_emb)
@@ -169,7 +206,7 @@ class Mind:
         # similarity high = unsurprising; invert and scale
         return max(0.0, min(1.0, (1.0 - sim) * 0.9))
 
-    def _memory_context(self, embedding: np.ndarray | None) -> str:
+    def _memory_context(self, embedding: np.ndarray | None, reinforce: bool = True) -> str:
         """Assemble everything memory offers this cycle: narrative self,
         semantic facts, learned routines, and matching episodes."""
         sections: list[str] = []
@@ -191,7 +228,7 @@ class Mind:
                 lines.append(f"- {r.render()}")
             sections.append("\n".join(lines))
 
-        episodes = self.memory.retrieve(embedding, top_k=3)
+        episodes = self.memory.retrieve(embedding, top_k=3, reinforce=reinforce)
         if episodes:
             lines = ["Relevant memories that come to mind:"]
             for ep in episodes:
@@ -254,10 +291,18 @@ class Mind:
         # Emotion update
         ea = bc.emotion_appraisal or {}
         if ea.get("emotion"):
+            # Arousal comes from the moment's own expression channel. (Previously
+            # it defaulted to 0.5, so EVERY appraisal — even calm or sad ones —
+            # ratcheted arousal upward.)
+            try:
+                arousal = float((bc.expression or {}).get("arousal", 0.3))
+            except (TypeError, ValueError):
+                arousal = 0.3
             self.affect.appraise(
                 emotion=str(ea.get("emotion", "neutral")),
                 intensity=float(ea.get("intensity") or 0.0),
                 goal_congruence=float(ea.get("goal_congruence") or 0.0),
+                arousal=arousal,
             )
             # Closeness grows slowly through positive contact — and can shrink
             if user_text is not None:
@@ -287,9 +332,13 @@ class Mind:
     async def perceive(self, text: str) -> Broadcast:
         """One full cognitive cycle on user input."""
         self.drives.update(idle=False)
-        embedding = self.workspace.embed(text)
-        surprise = self._surprise(text, embedding)
-        memories = self._memory_context(embedding)
+
+        def prepare():
+            # embeddings (HTTP to ollama) + sqlite scans: keep off the event loop
+            emb = self.workspace.embed(text)
+            return emb, self._surprise(text, emb), self._memory_context(emb)
+
+        embedding, surprise, memories = await asyncio.to_thread(prepare)
 
         focus = f'The user says: "{text}"'
 
@@ -298,8 +347,7 @@ class Mind:
         # the interrogation tic — prompt advice alone loses to base-model priors.
         recent_says = [m["content"] for m in self.history if m["role"] == "assistant"][-2:]
         recent_q_streak = sum(1 for s in recent_says if s.rstrip().endswith("?"))
-        import random as _random
-        suppress = recent_q_streak >= 2 or (recent_q_streak == 1 and _random.random() < 0.6)
+        suppress = recent_q_streak >= 2 or (recent_q_streak == 1 and random.random() < 0.6)
         if suppress:
             focus += (
                 "\n\n(Self-monitor: you have asked questions several turns in a row. "
@@ -317,6 +365,19 @@ class Mind:
             "idle": False,
         }
         bc = await self.workspace.broadcast(focus, context, think=False, history=self.history)
+
+        # Earned-intimacy guard: one corrective regeneration when speech
+        # overreaches the bond. Rare by construction, so the cost is rare too.
+        phrase = intimacy_overreach(bc.say, self.closeness)
+        if phrase:
+            retry_focus = focus + (
+                f'\n\n(Self-monitor: you were about to say "{phrase}" — that is more '
+                "intimacy than this relationship has earned. Keep those feelings private "
+                "for now; speak with warmth, but at the closeness you actually have.)"
+            )
+            retry = await self.workspace.broadcast(retry_focus, context, think=False, history=self.history)
+            if retry.parse_ok and not intimacy_overreach(retry.say, self.closeness):
+                bc = retry
         self._apply_broadcast(bc, text)
 
         # Episodic encoding — gated (SS4.2.5). The model's explicit should_encode
@@ -328,7 +389,7 @@ class Mind:
         if mw.get("should_encode"):
             importance = max(importance, 0.45)
         if gist:
-            gist_emb = self.workspace.embed(gist)
+            gist_emb = await asyncio.to_thread(self.workspace.embed, gist)
             self.memory.encode(
                 text=gist,
                 embedding=gist_emb,
@@ -360,9 +421,8 @@ class Mind:
             return None
         if now - self.last_idle_thought < self._next_idle_in:
             return None
-        import random as _r
         lo, hi = IDLE_COOLDOWN_LOCAL if self.workspace.kind == "ollama" else IDLE_COOLDOWN_CLOUD
-        self._next_idle_in = _r.uniform(lo, hi)  # next thought arrives when it arrives
+        self._next_idle_in = random.uniform(lo, hi)  # next thought arrives when it arrives
 
         self.drives.update(idle=True)
         self.last_idle_thought = now
@@ -378,7 +438,6 @@ class Mind:
         # loop on the single strongest memory. Seed retrieval with the previous
         # inner thought (association chains) or a random emotional theme, and
         # suppress episodes already dwelt upon in recent idle cycles.
-        import random
         seed_text = None
         if self.thought_stream and random.random() < 0.6:
             # the genuine associative chain: what she was just thinking about
@@ -391,12 +450,16 @@ class Mind:
                 "what the future might hold", "something the user once said",
                 "a feeling I can't quite name", "something I learned recently",
             ])
-        seed_emb = self.workspace.embed(seed_text)
-        candidates = self.memory.retrieve(seed_emb, top_k=6)
+        seed_emb = await asyncio.to_thread(self.workspace.embed, seed_text)
+        # Browse without reinforcing — only the memory that actually surfaces
+        # is strengthened. (Reinforcing every candidate made whatever was merely
+        # looked at immune to forgetting: a rich-get-richer loop.)
+        candidates = await asyncio.to_thread(self.memory.retrieve, seed_emb, 6, None, False)
         fresh = [ep for ep in candidates if ep.id not in self._recent_idle_episode_ids]
         memory_note = ""
         if fresh:
             ep = random.choice(fresh[:2])
+            self.memory.reinforce(ep)
             self._recent_idle_episode_ids = (self._recent_idle_episode_ids + [ep.id])[-4:]
             memory_note = f'A memory surfaces: "{ep.text}" (felt {ep.emotion_label}). '
         elif candidates:
@@ -413,7 +476,10 @@ class Mind:
             "relationship": self.relationship_str(),
             "affect": self.affect.describe(),
             "drives": self.drives.describe(),
-            "memories": self._memory_context(None),
+            # Context memories follow the same associative seed (not a fixed
+            # embedding-less top-3 that came back every single tick), and are
+            # not reinforced — background presence is not recall.
+            "memories": await asyncio.to_thread(self._memory_context, seed_emb, False),
             "stream": self.stream_context(),
             "idle": True,
         }
@@ -426,8 +492,9 @@ class Mind:
         # mostly keep their thoughts to themselves), and long silence — and even
         # then, chance decides. Most idle thoughts therefore stay private, which
         # is exactly what makes the spoken ones feel meant.
+        if bc.say and intimacy_overreach(bc.say, self.closeness):
+            bc.say = None  # felt, but not yet hers to say aloud
         if bc.say:
-            import random as _r2
             intensity = float(bc.emotion_appraisal.get("intensity") or 0.0)
             minutes_since_speech = (now - self.last_unprompted_speech) / 60.0 if self.last_unprompted_speech else 60.0
             urge = (
@@ -439,10 +506,14 @@ class Mind:
             # refractory period: having just spoken, she falls quiet for a while
             if minutes_since_speech < 8:
                 urge *= 0.25
-            if _r2.random() > min(0.9, urge):
+            if random.random() > min(0.9, urge):
                 bc.say = None  # the thought happened; she simply kept it to herself
             else:
                 self.last_unprompted_speech = now
+                # She must remember what she volunteered — otherwise a reply to
+                # her unprompted remark arrives with no context for it.
+                self.history.append({"role": "assistant", "content": bc.say})
+                self.history = self.history[-16:]
 
         self._apply_broadcast(bc, None)
         self.total_cycles += 1

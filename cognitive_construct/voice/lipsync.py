@@ -1,7 +1,7 @@
 """Rhubarb lip-sync (Megaplan SS6 v2): offline viseme extraction.
 
 Runs the rhubarb binary on synthesized WAV, producing a timed viseme track
-(shapes A-H, X) that the browser maps onto the Live2D vowel rig. Far beyond
+(shapes A-H, X) that the browser maps onto the 3D avatar's viseme morphs. Far beyond
 amplitude flapping — the mouth shapes follow actual speech sounds.
 """
 

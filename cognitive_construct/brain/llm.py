@@ -2,8 +2,10 @@
 
 The mind was built on a local ollama model; this layer lets the same cognitive
 architecture run on a cloud model (Gemini free tier) without touching any
-cognitive code. Embeddings ALWAYS stay local — memory content never leaves
-the machine for indexing, only the live conversation is cloud-processed.
+cognitive code. Embeddings ALWAYS stay local, so the memory index never
+leaves the machine — but on a cloud backend, every prompt carries her
+narrative self, retrieved memories, facts and thought stream, and sleep
+sends the day's episodes. That is a deliberate trade (Megaplan SS3.4).
 
 Backend selection (from .env / environment):
   COACH_PROVIDER = ollama | gemini     (default: ollama)

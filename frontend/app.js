@@ -32,47 +32,71 @@ let waiting = false;
 let paused = false; // user hushed her — no unprompted speech, audio dropped
 
 // ---------- audio playback + lip-sync ----------
+// Speech arrives sentence by sentence: an {type:'audio', utt, seq, cues}
+// header followed by its WAV frame. Chunks queue and play back-to-back, so
+// her first sentence starts while later ones are still being synthesized.
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 let currentSource = null;
 let analyser = null;
 let playing = false;
 
-let pendingVisemes = null;
+let audioHeader = null;      // header awaiting its wav frame
+const audioQueue = [];       // [{utt, cues, decoded: Promise<AudioBuffer>}]
+const droppedUtts = new Set();
+let currentUtt = null;
+let startedUtts = new Set(); // utterances whose first chunk has begun
 
-function playWav(arraybuffer) {
-  audioCtx.decodeAudioData(arraybuffer.slice(0), (buffer) => {
-    stopPlayback();
-    const src = audioCtx.createBufferSource();
-    src.buffer = buffer;
-    analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
-    src.connect(analyser);
-    analyser.connect(audioCtx.destination);
-    src.start();
-    currentSource = src;
-    playing = true;
-    // viseme timeline (rhubarb) if the server sent one for this clip
-    // amplitude sampling ALWAYS runs — even in viseme mode the 3D driver
-    // uses the loudness envelope to modulate articulation intensity
-    lipSyncLoop();
-    if (pendingVisemes && pendingVisemes.length) {
-      visemePlayback(pendingVisemes, audioCtx.currentTime);
-      pendingVisemes = null;
-    } else {
-      Avatar.clearVisemes();
-    }
-    src.onended = () => {
-      playing = false;
-      Avatar.setMouthOpen(0);
-      if (Avatar.clearVisemes) Avatar.setViseme('X');
-    };
+function enqueueAudio(header, arraybuffer) {
+  if (droppedUtts.has(header.utt)) return;
+  audioQueue.push({
+    utt: header.utt,
+    cues: header.cues || [],
+    decoded: audioCtx.decodeAudioData(arraybuffer.slice(0)),
   });
+  if (!playing) playNext();
+}
+
+async function playNext() {
+  if (playing || !audioQueue.length) return;
+  const item = audioQueue.shift();
+  playing = true;   // claim the channel while decoding
+  let buffer;
+  try { buffer = await item.decoded; } catch (e) { playing = false; playNext(); return; }
+  if (droppedUtts.has(item.utt)) { playing = false; playNext(); return; }
+
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  src.connect(analyser);
+  analyser.connect(audioCtx.destination);
+  src.start();
+  currentSource = src;
+  currentUtt = item.utt;
+
+  // her words appear exactly when her voice begins
+  if (!startedUtts.has(item.utt)) { startedUtts.add(item.utt); flushPendingSay(); }
+
+  // amplitude sampling ALWAYS runs — even in viseme mode the 3D driver
+  // uses the loudness envelope to modulate articulation intensity
+  lipSyncLoop();
+  if (item.cues.length) visemePlayback(item.cues, audioCtx.currentTime, src);
+  else if (Avatar.clearVisemes) Avatar.clearVisemes();
+
+  src.onended = () => {
+    if (currentSource !== src) return; // stopped/replaced
+    currentSource = null;
+    playing = false;
+    Avatar.setMouthOpen(0);
+    if (Avatar.setViseme) Avatar.setViseme('X');
+    playNext();
+  };
 }
 
 // Drive the mouth from the timed viseme track, using the audio clock
-function visemePlayback(cues, startTime) {
+function visemePlayback(cues, startTime, src) {
   function step() {
-    if (!playing) { Avatar.setViseme('X'); return; }
+    if (!playing || currentSource !== src) return;
     const t = audioCtx.currentTime - startTime;
     let shape = 'X';
     for (const c of cues) {
@@ -85,13 +109,22 @@ function visemePlayback(cues, startTime) {
   step();
 }
 
-function stopPlayback() {
+// Silence her: stop the current clip and drop everything still queued or in
+// flight for those utterances. notifyServer=true also cancels synthesis.
+function stopPlayback(notifyServer = false) {
+  if (currentUtt != null) droppedUtts.add(currentUtt);
+  for (const item of audioQueue) droppedUtts.add(item.utt);
+  if (audioHeader) droppedUtts.add(audioHeader.utt);
+  audioQueue.length = 0;
   if (currentSource) {
-    try { currentSource.stop(); } catch (e) {}
+    const src = currentSource;
     currentSource = null;
+    try { src.stop(); } catch (e) {}
   }
   playing = false;
   Avatar.setMouthOpen(0);
+  if (Avatar.setViseme) Avatar.setViseme('X');
+  if (notifyServer && ws.readyState === 1) ws.send(JSON.stringify({ type: 'interrupt' }));
 }
 
 const timeBuf = new Uint8Array(512);
@@ -137,13 +170,15 @@ function holdSayUntilVoice(msg, unprompted) {
     if (msg.whiteboard) Whiteboard.render(msg.whiteboard);
     return;
   }
-  pendingSay = msg ? { msg, unprompted, timer: setTimeout(flushPendingSay, 15000) } : null;
+  pendingSay = msg ? { msg, unprompted, timer: setTimeout(flushPendingSay, 12000) } : null;
 }
 
 // ---------- websocket ----------
 ws.onmessage = (ev) => {
   if (ev.data instanceof ArrayBuffer) {
-    if (!paused) { flushPendingSay(); playWav(ev.data); }
+    const header = audioHeader;
+    audioHeader = null;
+    if (header && !paused) enqueueAudio(header, ev.data);
     else flushPendingSay();
     return;
   }
@@ -153,8 +188,11 @@ ws.onmessage = (ev) => {
     holdSayUntilVoice(msg, false);
   } else if (msg.type === 'idle') {
     holdSayUntilVoice(msg, true);
-  } else if (msg.type === 'visemes') {
-    pendingVisemes = msg.cues;
+  } else if (msg.type === 'audio') {
+    audioHeader = msg;
+  } else if (msg.type === 'error') {
+    hideThinking();
+    addSystem(`⟨${escapeHtml(msg.error || 'something went wrong')}⟩`);
   } else if (msg.type === 'hearing') {
     micStatus.textContent = 'she is listening…';
   } else if (msg.type === 'heard') {
@@ -187,6 +225,8 @@ formEl.onsubmit = (e) => {
   e.preventDefault();
   const text = inputEl.value.trim();
   if (!text || waiting) return;
+  stopPlayback(true);
+  if (pendingSay) flushPendingSay();
   addUserMessage(text);
   inputEl.value = '';
   showThinking();
@@ -262,7 +302,7 @@ function handlePCM(float32) {
       inSpeech = true;
       speechBuf = [];
       silenceFrames = 0;
-      if (playing) stopPlayback();  // barge-in: she stops when you speak
+      if (playing || audioQueue.length) stopPlayback(true);  // barge-in: she stops when you speak
       micStatus.textContent = 'hearing you…';
     }
   }

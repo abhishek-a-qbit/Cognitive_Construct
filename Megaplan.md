@@ -20,7 +20,7 @@
 3. *Mood is global state, not a prompt hack.* Affect is a dynamical system (decay, spikes, homeostasis) that biases attention, memory encoding, and expression.
 4. *Memory writes are selective.* Humans don't remember everything — encoding is gated by attention, emotion, and surprise. Forgetting is a feature.
 5. *Results-first fidelity.* Cognitive science is design inspiration. Where literature is ambiguous, pick what produces a more convincing human. Scientific-fidelity experiments are deferred to Phase 5.
-6. *Hardware is law.* Everything must run on an RTX 3050 6GB laptop GPU. No design may assume more than one resident 8B model.
+6. *Hardware is law — revised (Dec 2026).* Everything except the workspace model runs on the RTX 3050 6GB laptop. The workspace itself may be cloud-hosted (see §3.4); the architecture must still run fully local on one resident 8B model, so the cloud is a choice, never a dependency.
 
 ---
 
@@ -119,6 +119,10 @@ The human brain is never idle: the **default mode network** (Raichle 2001) produ
 1. **Thinking mode is a per-job flag.** Qwen3 is a hybrid reasoning model; `think` defaults to on and is catastrophic for interactive latency. Workspace jobs carry `think: false` for interactive cycles (user responses, quick appraisal) and `think: true` for offline deliberative cycles (sleep consolidation, deep reflection). This maps onto the System 1 / System 2 distinction (Kahneman) — fast reactive cognition vs. slow deliberative cognition.
 2. **The model must stay resident.** Cold load costs ~9 s. Ollama keep-alive must be set high (`keep_alive: -1` or long duration) and a warmup ping issued at startup; VRAM contention from other apps is an operational risk.
 
+### 3.2b Decision update (Dec 2026): Gemini workspace
+
+The workspace now defaults to **`gemini-3.1-flash-lite`** (free tier) via a pluggable backend (`brain/llm.py`, `COACH_PROVIDER=gemini|ollama`). `qwen3:8b` was deleted to free VRAM; `nomic-embed-text` stays local. Cloud latency is ~1.5–4 s per cycle with near-perfect JSON fidelity; the idle mind thinks less often on cloud (2.5–7 min jittered) to respect quota.
+
 ### 3.3 Latency budget (perceived response time target: < 3 s)
 
 | Stage | Budget |
@@ -129,6 +133,10 @@ The human brain is never idle: the **default mode network** (Raichle 2001) produ
 | TTS first-audio (streamed sentence-by-sentence) | 0.3 s |
 
 **Techniques:** stream everything; begin TTS on first complete sentence while the LLM continues; use emotion-congruent filler backchannels ("hmm, let me think…") when the cycle predicts a slow response; support barge-in interruption.
+
+### 3.4 Privacy decision (Dec 2026) — deliberate, documented
+
+With the cloud backend, **every workspace prompt carries her inner life**: narrative self, retrieved memories, semantic facts, the thought stream and recent conversation; sleep consolidation sends the day's episodes. What stays local: the embedding index, all stores (`data/`), voice in/out, affect and drive dynamics. Free-tier API content may be used by the provider to improve its products. This was accepted in exchange for model quality; anyone wanting a fully private mind sets `COACH_PROVIDER=ollama`.
 
 ---
 
@@ -330,8 +338,9 @@ Single `character.yaml` drives the persona and cognitive parameters: model names
 
 ## 5. Voice Pipeline
 
-- **STT:** whisper.cpp, `base` or `small` model, GPU-accelerated; chunked transcription with webrtcvad/silero VAD for endpointing. Barge-in: user speech during TTS interrupts output and re-enters perception.
-- **TTS:** Piper, CPU (fast enough, keeps VRAM free); voice model per character; prosody hints from emotion state where the voice supports it, else post-hoc pitch/rate adjustment.
+- **STT:** faster-whisper `base` int8 on CPU; browser-side energy VAD endpoints utterances. Barge-in: user speech stops playback client-side AND cancels synthesis server-side.
+- **TTS:** Kokoro (82M, ONNX, CPU) — primary; Piper as fallback. Affect-colored speed. **Sentence-streamed**: the reply is split into sentences (long openers split at a clause), synthesis of chunk N+1 overlaps viseme analysis/playback of chunk N. Markdown and LaTeX are stripped for speech (display math is left to the screen).
+- **Lip-sync:** Rhubarb viseme tracks per chunk, mapped onto Oculus viseme morphs, intensity modulated by the live loudness envelope.
 - **Interfaces:** abstract `STTEngine` / `TTSEngine` base classes — the whole voice stack is swappable (quality upgrades later without touching the brain).
 
 ---
@@ -339,7 +348,7 @@ Single `character.yaml` drives the persona and cognitive parameters: model names
 ## 6. Avatar & Frontend
 
 - **Web UI** served by the Python backend (FastAPI static + WebSocket).
-- **2D avatar:** layered sprite system — base face, mouth viseme set (at minimum: closed, small, mid, wide, rounded, teeth), eye states (open/half/closed/blink), brow & expression overlays. Programmatic idle life: blinking, breathing sway, micro-movements — critical for believability.
+- *(Superseded — see Phase 4 status: the shipped avatar is a 3D GLB in three.js.)* **2D avatar (original plan):** layered sprite system — base face, mouth viseme set (at minimum: closed, small, mid, wide, rounded, teeth), eye states (open/half/closed/blink), brow & expression overlays. Programmatic idle life: blinking, breathing sway, micro-movements — critical for believability.
 - **Lip-sync:** v1 amplitude-gated mouth shapes from the TTS audio stream; v2 phoneme/viseme alignment (upgrade path noted, e.g., forced alignment or TTS-phoneme events).
 - **Expression channel:** backend streams `{expression, emotion, intensity}` over WebSocket in sync with audio chunks.
 - **Frontend:** lightweight — vanilla TS + canvas or pixi.js. No heavy framework in v1.
@@ -371,7 +380,7 @@ Megaplan.md         # this document — the north star
 
 ## 8. Phased Roadmap
 
-### Phase 0 — Scaffolding *(current)*
+### Phase 0 — Scaffolding ✅
 Repo layout, dependency pins, Ollama connectivity smoke test.
 **Acceptance:** `scripts/ollama_smoke.py` round-trips a generation against local Ollama.
 
@@ -398,13 +407,22 @@ Semantic distillation, consolidation cycle, procedural memory, narrative self, t
 - Blank-slate mode: observable trait drift over a week of interaction.
 - Narrative self evolves; the system can answer "how have you been?" truthfully from memory.
 
-### Phase 3 — Voice ✅ FUNCTIONAL (latency tuning ongoing)
+### Phase 3 — Voice ✅ FUNCTIONAL
+
+**Update (Dec 2026):** Kokoro replaced Piper as primary TTS. Sentence-streamed synthesis cut text→first-sound from **7.8 s to ~1.7 s** (measured); the text bubble now appears in sync with her first syllable. Interrupts (new message, hush, barge-in) cancel in-flight synthesis server-side. Filler backchannels still not implemented.
+
 **Status (Dec 2025): full voice loop verified end-to-end.** Stack deviations from plan, chosen for Windows/Python-3.14 reality: **faster-whisper** instead of whisper.cpp bindings (numpy PCM input — no av dependency; browser captures PCM directly via AudioWorklet), **Piper via pip** (CPU, ~2s synthesis for a sentence). Browser-side energy VAD with hysteresis endpoints utterances; barge-in implemented client-side (user speech halts her playback). Verified live: a 5.5s spoken utterance transcribed perfectly, passed through the full cognitive cycle, and returned as 271KB of synthesized speech. TTS prosody is affect-colored (arousal quickens, sadness slows).
 
 *Remaining tuning:* STT on CPU (base int8) is ~0.4x realtime — GPU offload blocked by VRAM contention with resident qwen3 (documented knob: try `device="cuda"` when workspace unloaded, or whisper tiny); sentence-level TTS pipelining not yet implemented (whole reply synthesized before playback); filler backchannels not yet implemented.
 **Acceptance criteria:** full spoken conversation with < 3 s perceived turnaround; interruption works; emotion audible in prosody.
 
-### Phase 4 — Avatar ✅ v1 COMPLETE (procedural face)
+### Phase 4 — Avatar ✅ v3: 3D (branch history: canvas → Live2D → 3D)
+
+**Update (Dec 2026):** the avatar is a realistic **3D GLB in three.js** (RPM-format export with 72 morph targets incl. all 15 Oculus visemes, ARKit blink/smile/brow). Rhubarb visemes drive the mouth, loudness envelope scales articulation, expression yields to speech (no talking-while-grinning), procedural blink/breath/gaze, user-tuned framing. Ready Player Me itself shut down Jan 2026; the model is a pre-made export. The Live2D era (Hiyori/Haru) remains in git history on `master`.
+
+**Whiteboard (Dec 2026):** an optional `whiteboard` channel in the broadcast contract — text, LaTeX, lines/arrows, circles, function plots in a 100×100 space — rendered in a minimizable/expandable side panel. Plot expressions are untrusted model output and pass a strict token whitelist before evaluation.
+
+*Original v1 notes:*
 **Status (Dec 2025): parametric canvas avatar live in the web UI** (`frontend/avatar.js`). No art assets — the face is drawn in code: eyes with blinking and micro-saccade gaze drift, brows with raise/furrow, mouth with openness + curvature, breathing sway, valence-tinted ambient glow. Lip-sync v1 is amplitude-driven: a WebAudio analyser node computes RMS of her playback in real time, mouth openness follows — perfectly synced by construction. Expression mapping consumes the broadcast `expression` channel (valence/arousal/display → smile curve, brow, energy).
 **Acceptance criteria:** talking face with believable speech-synced mouth; emotional expressions track affect state; the character feels "alive" when idle.
 
@@ -432,6 +450,27 @@ Post-fix regression: 8/8 memories encoded (was 1/8), no confabulation, no love-b
 
 *Remaining known issues:* she still defends question-asking when confronted rather than reflecting; self-description remains thin until the narrative self accumulates; affect habituation (joy fading with repetition) is unimplemented.
 
+## 8.6 Whole-codebase review & fix pack (Dec 2026)
+
+A full review against this plan found plumbing faults around a sound cognitive core. All fixed:
+
+| Fault | Fix |
+|---|---|
+| Idle cycles ran outside the cognitive lock — could interleave with a conversation turn; each tab spawned its own idle loop on the one mind | One server-wide lock and one idle loop; idle never queues behind conversation |
+| Unprompted speech never entered conversation history | Recorded as an assistant turn when voiced |
+| Receive loop blocked during cognition + TTS (~11 s deaf) | Cognition runs as tasks; speech is a cancellable task per connection |
+| Idle retrieval reinforced every candidate, and the idle context used an embedding-less fixed top-3 → those memories became immune to forgetting | Browsing doesn't reinforce; only the surfacing memory is strengthened; context follows the associative seed |
+| `appraise()` never received arousal (default 0.5) → every appraisal ratcheted arousal upward | Arousal taken from the broadcast's expression channel |
+| Idle loop died silently on any exception | Errors logged, loop survives |
+| Whiteboard plot `fn` reached `new Function` unfiltered (arbitrary JS) | Strict whitelist tokenizer, own-property name check, verified against injection cases in V8 |
+| Earned intimacy enforced only by prompt — lost to romantic-prose priors | Code-level `intimacy_overreach` lexicon tiered by closeness: one corrective regeneration on user turns, idle remarks withheld. Private thoughts are not policed |
+| 600-token output cap truncated replies carrying whiteboard ops → empty speech | Broadcast budget raised to 2000 tokens |
+| Thought stream hijacked conversation (asked about the sky, she returned to the metric tensor) | Separate stream guidance: in conversation, the user's words come first |
+| Embedding/sqlite calls blocked the event loop | Moved to worker threads; prediction embedding cached |
+| Stale docs, requirements, ~25 MB of dead Live2D assets | Docs/requirements updated; dead assets removed (preserved in git history) |
+
+*Remaining known issues:* attention arbitration still trivial (user always wins); no working-memory manager beyond the last 8 turns; sleep is manual, not absence-triggered; affect habituation unimplemented; no automated test suite (probe scripts only).
+
 ## 9. Risks & Open Questions
 
 | Risk | Mitigation |
@@ -444,9 +483,10 @@ Post-fix regression: 8/8 memories encoded (was 1/8), no confabulation, no love-b
 | **Scope creep** — this is a large project | Phases are independent vertical slices; each phase ships something usable; Megaplan is the contract |
 
 **Open questions (resolve during implementation):**
-- Which 8B model wins the benchmark? (quality vs. speed vs. JSON fidelity)
-- sqlite-vec vs chromadb — decide in Phase 1 by simplicity.
-- Viseme quality: is amplitude-gated lip-sync good enough, or is alignment needed?
+- ~~Which 8B model wins the benchmark?~~ qwen3:8b locally; superseded by Gemini (§3.2b).
+- ~~sqlite-vec vs chromadb~~ Neither — numpy over SQLite blobs is ample at single-mind scale.
+- ~~Viseme quality~~ Amplitude was not enough; Rhubarb alignment + loudness modulation shipped.
+- Open: is cloud cognition an acceptable permanent home for her inner life (§3.4)?
 
 ---
 

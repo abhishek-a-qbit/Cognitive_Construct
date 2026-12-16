@@ -50,13 +50,68 @@ const Whiteboard = (() => {
     return e;
   }
 
-  // tiny safe-ish math evaluator for plots — x is the only free variable
+  // Plot expressions come from model output, so they are untrusted input.
+  // Strict whitelist tokenizer: numbers, x, arithmetic, parentheses, commas
+  // and known math names ONLY. Anything else rejects the whole expression —
+  // nothing outside this vocabulary can ever reach the Function constructor.
+  const MATH_NAMES = {
+    sin: 'Math.sin', cos: 'Math.cos', tan: 'Math.tan', exp: 'Math.exp',
+    log: 'Math.log', ln: 'Math.log', sqrt: 'Math.sqrt', abs: 'Math.abs',
+    asin: 'Math.asin', acos: 'Math.acos', atan: 'Math.atan',
+    sinh: 'Math.sinh', cosh: 'Math.cosh', tanh: 'Math.tanh',
+    floor: 'Math.floor', ceil: 'Math.ceil', min: 'Math.min', max: 'Math.max',
+    pow: 'Math.pow', pi: 'Math.PI', e: 'Math.E', x: 'x',
+  };
+  const TOKEN = /\s*(?:(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+)|([a-z]+)|(\*\*|[-+*/^(),]))/gy;
+
+  function compileExpr(expr) {
+    const src = String(expr).toLowerCase().trim();
+    if (!src || src.length > 200) return null;
+    let out = '', pos = 0, depth = 0;
+    let prev = 'start'; // 'value' | 'func' | 'op' | 'pow' | 'start'
+    // "2x", "3(x+1)", "x sin(x)" — humans and models write implicit products
+    const implicit = () => { if (prev === 'value') out += '*'; };
+    while (pos < src.length) {
+      TOKEN.lastIndex = pos;
+      const m = TOKEN.exec(src);
+      if (!m) {
+        if (src.slice(pos).trim()) return null;
+        break;
+      }
+      pos = TOKEN.lastIndex;
+      if (m[1] !== undefined) {
+        implicit(); out += m[1]; prev = 'value';
+      } else if (m[2] !== undefined) {
+        // own-property check: `in` would admit prototype names like "constructor"
+        if (!Object.prototype.hasOwnProperty.call(MATH_NAMES, m[2])) return null;
+        implicit();
+        out += MATH_NAMES[m[2]];
+        prev = /^(x|pi|e)$/.test(m[2]) ? 'value' : 'func';
+      } else {
+        const op = m[3] === '^' ? '**' : m[3];
+        if (op === '(') {
+          if (prev === 'value') out += '*';
+          depth++; out += op; prev = 'op';
+        } else if (op === ')') {
+          if (--depth < 0) return null;
+          out += op; prev = 'value';
+        } else if (op === '-' && prev !== 'value') {
+          // unary minus: JS rejects "-x**2", so negate by multiplication
+          // (** still binds tighter → -(x²), as in math). After ** itself,
+          // "2**-x" is valid JS and keeps the right precedence.
+          out += prev === 'pow' ? '-' : '(-1)*';
+          prev = 'op';
+        } else {
+          out += op; prev = op === '**' ? 'pow' : 'op';
+        }
+      }
+    }
+    return depth === 0 ? out : null;
+  }
+
   function makeFn(expr) {
-    const cleaned = String(expr).replace(/\^/g, '**');
-    const mathy = cleaned.replace(
-      /\b(sin|cos|tan|exp|log|sqrt|abs|asin|acos|atan|sinh|cosh|pi|e)\b/g,
-      (m) => (m === 'pi' ? 'Math.PI' : m === 'e' ? 'Math.E' : `Math.${m}`)
-    );
+    const mathy = compileExpr(expr);
+    if (mathy == null) return null;
     try {
       const f = new Function('x', `return (${mathy});`);
       f(1); // validate
