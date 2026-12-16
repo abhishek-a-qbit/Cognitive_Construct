@@ -264,7 +264,8 @@ const Avatar = (() => {
     if (morphMeshes.length) {
       // decay all visemes toward zero, then raise active ones
       const targets = visemeTargets || {};
-      const amp = visemeTargets ? 0 : (ampCur += (ampTarget - ampCur) * 0.5);
+      ampCur += (ampTarget - ampCur) * 0.5; // loudness envelope — always tracked
+      const amp = visemeTargets ? 0 : ampCur;
       for (const key of Object.keys(VISEME_MAP)) {
         for (const morph of Object.keys(VISEME_MAP[key])) {
           visemeCur[morph] = visemeCur[morph] || 0;
@@ -281,11 +282,18 @@ const Avatar = (() => {
         visemeCur['viseme_aa'] = (visemeCur['viseme_aa'] || 0) + (amp - (visemeCur['viseme_aa'] || 0)) * 0.75;
         seen.add('viseme_aa');
       }
+      // Articulation follows loudness: real mouths open wide only on stressed
+      // vowels — soft consonants barely move the jaw. Playing visemes at full
+      // weight regardless of volume is what made speech look like exaggerated
+      // mush. ampCur is fed by the audio analyser every frame (fallback path),
+      // reuse it as the articulation envelope.
+      const envelope = 0.25 + 0.75 * Math.min(1, ampCur * 1.6);
       // measure how much the mouth is working right now — expressions yield to speech
       let mouthActivity = 0;
       for (const morph of Object.keys(visemeCur)) {
-        if (!seen.has(morph)) visemeCur[morph] *= 0.55; // snap back to silence fast
-        visemeCur[morph] = Math.max(0, Math.min(1, visemeCur[morph]));
+        if (!seen.has(morph)) visemeCur[morph] *= 0.4; // snap back to silence fast
+        visemeCur[morph] = Math.max(0, Math.min(1, visemeCur[morph] * (visemeTargets ? envelope : 1)));
+        if (visemeCur[morph] < 0.02) visemeCur[morph] = 0;
         setMorph(morph, visemeCur[morph]);
         mouthActivity = Math.max(mouthActivity, visemeCur[morph]);
       }
