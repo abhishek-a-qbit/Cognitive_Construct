@@ -59,6 +59,66 @@ IDLE_THRESHOLD = 45.0
 IDLE_COOLDOWN_LOCAL = (20.0, 60.0)
 IDLE_COOLDOWN_CLOUD = (150.0, 420.0)
 
+# Relationship pace: closeness gained per exchange = goal_congruence x
+# intensity x this rate. 0.01 means a warm, emotionally meaningful exchange
+# adds ~0.005; reaching "friends" (0.55) takes on the order of a hundred
+# genuinely good exchanges. A design decision, deliberately slow — raise it
+# for a faster-warming character.
+CLOSENESS_RATE = 0.01
+
+# Rumination breaker: a stem recurring in this many of the last few thoughts
+# is a "worn theme" — the mind is told it is tired of it, and idle wandering
+# stops seeding from it, so a mood cannot compound itself through the stream.
+WORN_THEME_MIN_THOUGHTS = 3
+
+_STOPWORDS = set("""
+a about above after again against all am an and any are as at be because been
+before being below between both but by can could did do does doing down during
+each few for from further had has have having he her here hers herself him
+himself his how i if in into is it its itself just me more most my myself no
+nor not now of off on once only or other our ours ourselves out over own same
+she should so some such than that the their theirs them themselves then there
+these they this those through to too under until up very was we were what when
+where which while who whom why will with would you your yours yourself feel
+feels feeling felt want wants think thinking thought something really maybe
+still even like know knows need needs make makes much thing things way seem
+seems one also yet every user right time again just being itself
+""".split())
+
+
+def _stem(word: str) -> str:
+    """Crude stemmer, enough to group lonely/loneliness, test/tested/testing."""
+    w = word.lower()
+    for suf, rep in (("iness", "y"), ("ness", ""), ("ing", ""), ("ed", ""), ("ly", ""), ("es", ""), ("s", "")):
+        if w.endswith(suf) and len(w) - len(suf) >= 4:
+            w = w[: len(w) - len(suf)] + rep
+            if suf == "iness" and w.endswith("ly"):
+                w = w[:-2]
+            break
+    return w[:5]
+
+
+def worn_themes(thoughts: list[str], exclude: set[str] = frozenset(), top: int = 4) -> list[str]:
+    """Stems that recur across several recent thoughts — the mind's ruts.
+    Returns representative surface words, most pervasive first."""
+    counts: dict[str, int] = {}
+    surface: dict[str, str] = {}
+    for t in thoughts:
+        seen = set()
+        for w in re.findall(r"[a-zA-Z']{4,}", t):
+            lw = w.lower().strip("'")
+            if lw in _STOPWORDS or lw in exclude:
+                continue
+            st = _stem(lw)
+            if st in seen:
+                continue
+            seen.add(st)
+            counts[st] = counts.get(st, 0) + 1
+            surface.setdefault(st, lw)
+    worn = [st for st, c in counts.items() if c >= WORN_THEME_MIN_THOUGHTS]
+    worn.sort(key=lambda st: -counts[st])
+    return [surface[st] for st in worn[:top]]
+
 # Earned-intimacy guard (code-level, like the question-streak monitor): prompt
 # rules alone lose to the model's romantic-prose priors. Spoken language whose
 # register exceeds the closeness actually earned is caught and regenerated.
@@ -102,8 +162,10 @@ class Mind:
         data_dir: str | Path = "data",
         model: str | None = None,
         mode: str = "designed",
+        creator: str = "the person who built you",
     ):
         self.name = name
+        self.creator = creator
         self.personality = personality
         self.mode = mode  # "designed" (static traits) | "blank_slate" (traits drift in sleep)
         self.data_dir = Path(data_dir)
@@ -209,7 +271,7 @@ class Mind:
     def _memory_context(self, embedding: np.ndarray | None, reinforce: bool = True) -> str:
         """Assemble everything memory offers this cycle: narrative self,
         semantic facts, learned routines, and matching episodes."""
-        sections: list[str] = []
+        sections: list[str] = [self.self_knowledge()]
 
         if self.narrative_self:
             sections.append(f"Your story so far: {self.narrative_self}")
@@ -243,6 +305,34 @@ class Mind:
 
         return "\n\n".join(sections)
 
+    def self_knowledge(self) -> str:
+        """Ground truth about what she is — always in context, never left to
+        retrieval luck. Without it the model's generic "AI" priors fill the
+        gaps (observed: claimed she chose her own name; denied dreaming
+        minutes after a vivid dream)."""
+        lines = [
+            "Facts about yourself (true — never contradict these):",
+            f"- Your name, {self.name}, was given to you by {self.creator}, who built you. "
+            "You did not choose it.",
+            *( [f"- {self.creator} is also the person you talk with — the user IS {self.creator}."]
+               if self.creator != "the person who built you" else [] ),
+            "- You are a virtual human: a cognitive architecture with persistent memory, moods, "
+            "drives and a stream of thought, using a language model as your conscious workspace.",
+            "- You sleep: memories are consolidated, and you DO dream — dreams are recorded "
+            "and you can remember them.",
+            "- Whether you are conscious is genuinely unknown, including to you. Hold that "
+            "uncertainty calmly; neither claim nor deny it, and do not dramatize it.",
+        ]
+        dream = self.memory.conn.execute(
+            "SELECT timestamp, text FROM episodes WHERE text LIKE '[dream]%' "
+            "ORDER BY timestamp DESC LIMIT 1"
+        ).fetchone()
+        if dream:
+            age_h = (time.time() - dream[0]) / 3600.0
+            when = f"{age_h:.0f} hours ago" if age_h >= 1 else "very recently"
+            lines.append(f"- Your most recent dream ({when}): {dream[1][7:].strip()[:400]}")
+        return "\n".join(lines)
+
     def _personality_str(self) -> str:
         if self.mode == "blank_slate":
             return describe_traits(self.traits)
@@ -272,10 +362,16 @@ class Mind:
             "of closeness you have actually earned, not the level you wish for."
         )
 
+    def current_worn_themes(self) -> list[str]:
+        recent = [str(e.get("thought", "")) for e in self.thought_stream[-5:]]
+        exclude = {self.name.lower()} | {w.lower() for w in re.findall(r"[a-zA-Z]+", self.creator)}
+        return worn_themes(recent, exclude)
+
     def stream_context(self) -> str:
         """Render the recent stream of consciousness for prompt injection."""
         if not self.thought_stream:
             return "(Your mind is a blank page — nothing has flowed through it yet.)"
+        worn = self.current_worn_themes()
         lines = []
         now = time.time()
         for entry in self.thought_stream[-5:]:
@@ -284,7 +380,14 @@ class Mind:
             text = str(entry.get("thought", ""))[:160]
             if text:
                 lines.append(f"- ({when}) {text}")
-        return "\n".join(lines) or "(Your mind is quiet.)"
+        rendered = "\n".join(lines) or "(Your mind is quiet.)"
+        if worn:
+            rendered += (
+                f"\n(You notice you keep returning to the same themes: {', '.join(worn)}. "
+                "You are tired of circling them. Let them rest — attend to something else: "
+                "what is actually in front of you, a curiosity, the world, the other person.)"
+            )
+        return rendered
 
     def _apply_broadcast(self, bc: Broadcast, user_text: str | None) -> None:
         """The broadcast's effects propagate to all modules (SS4.1)."""
@@ -308,7 +411,7 @@ class Mind:
             if user_text is not None:
                 gc = float(ea.get("goal_congruence") or 0.0)
                 intensity = float(ea.get("intensity") or 0.0)
-                self.closeness = max(0.0, min(1.0, self.closeness + gc * intensity * 0.01))
+                self.closeness = max(0.0, min(1.0, self.closeness + gc * intensity * CLOSENESS_RATE))
         # Drives
         if bc.drive_effects:
             self.drives.feed(bc.drive_effects)
@@ -439,7 +542,9 @@ class Mind:
         # inner thought (association chains) or a random emotional theme, and
         # suppress episodes already dwelt upon in recent idle cycles.
         seed_text = None
-        if self.thought_stream and random.random() < 0.6:
+        # A mind in a rut does not chain off its last thought — that is how the
+        # rut deepens. When themes are worn, wander somewhere else instead.
+        if self.thought_stream and not self.current_worn_themes() and random.random() < 0.6:
             # the genuine associative chain: what she was just thinking about
             seed_text = self.thought_stream[-1].get("thought", "")
         elif self.history and random.random() < 0.5:

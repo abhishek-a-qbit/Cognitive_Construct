@@ -47,6 +47,8 @@ Rules:
 - routines: only if a PATTERN repeats across memories. Max 3.
 - trait_drift: tiny nudges in [-0.05, 0.05], justified by accumulated experience. Zeros are fine.
 - narrative_self: continuous with the previous story — extend, don't contradict without reason.
+  Keep it balanced: one recurring mood from a single day must not become the whole
+  identity. Weigh what happened across all memories, not the most dramatic thread.
 """
 
 DREAM_PROMPT = """You are the dreaming mind of {name}. Weave these emotional fragments into a short dream — surreal, associative, first-person, 3-5 sentences. Dreams recombine the day's emotionally intense moments; they need not make logical sense.
