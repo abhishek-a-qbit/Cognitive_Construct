@@ -273,25 +273,34 @@ const Avatar = (() => {
       const seen = new Set();
       if (visemeTargets) {
         for (const [morph, w] of Object.entries(visemeTargets)) {
-          visemeCur[morph] = (visemeCur[morph] || 0) + (w - (visemeCur[morph] || 0)) * 0.5;
+          visemeCur[morph] = (visemeCur[morph] || 0) + (w - (visemeCur[morph] || 0)) * 0.75;
           seen.add(morph);
         }
       } else if (amp > 0.02 && hasMorph('viseme_aa')) {
         // amplitude fallback → open/close on aa
-        visemeCur['viseme_aa'] = (visemeCur['viseme_aa'] || 0) + (amp - (visemeCur['viseme_aa'] || 0)) * 0.5;
+        visemeCur['viseme_aa'] = (visemeCur['viseme_aa'] || 0) + (amp - (visemeCur['viseme_aa'] || 0)) * 0.75;
         seen.add('viseme_aa');
       }
+      // measure how much the mouth is working right now — expressions yield to speech
+      let mouthActivity = 0;
       for (const morph of Object.keys(visemeCur)) {
-        if (!seen.has(morph)) visemeCur[morph] *= 0.7; // ease back to silence
-        setMorph(morph, Math.max(0, Math.min(1, visemeCur[morph])));
+        if (!seen.has(morph)) visemeCur[morph] *= 0.55; // snap back to silence fast
+        visemeCur[morph] = Math.max(0, Math.min(1, visemeCur[morph]));
+        setMorph(morph, visemeCur[morph]);
+        mouthActivity = Math.max(mouthActivity, visemeCur[morph]);
       }
 
-      // ---- parametric emotion, slow drift like feelings
+      // ---- parametric emotion, slow drift like feelings.
+      // Speech reshapes the mouth every frame; a frozen grin ON TOP of that is
+      // the uncanny part — so emotion yields to articulation, and even at rest
+      // the smile stays soft. People smile between sentences, not through them.
       for (const k of ['smile', 'browDown']) {
         emoCur[k] += (emoTarget[k] - emoCur[k]) * 0.05;
       }
-      setMorph('mouthSmileLeft', emoCur.smile);
-      setMorph('mouthSmileRight', emoCur.smile);
+      const speechDamp = 1 - Math.min(0.75, mouthActivity * 1.2);
+      const smile = Math.min(0.45, emoCur.smile) * speechDamp;
+      setMorph('mouthSmileLeft', smile);
+      setMorph('mouthSmileRight', smile);
       setMorph('browDownLeft', emoCur.browDown);
       setMorph('browDownRight', emoCur.browDown);
     }
@@ -308,8 +317,8 @@ const Avatar = (() => {
     let tgt = { smile: 0, browDown: 0 };
     if (/angry|frustrat|irritat/.test(display)) tgt = { smile: 0, browDown: 0.8 };
     else if (/sad|hurt|grief|lonely|frown|disappoint/.test(display)) tgt = { smile: 0, browDown: 0.35 };
-    else if (/smile|happy|joy|delight|excited|playful|grin|laugh|warm|love|grateful/.test(display)) tgt = { smile: 0.75, browDown: 0 };
-    else if (valence > 0.35) tgt = { smile: 0.5, browDown: 0 };
+    else if (/smile|happy|joy|delight|excited|playful|grin|laugh|warm|love|grateful/.test(display)) tgt = { smile: 0.5, browDown: 0 };
+    else if (valence > 0.35) tgt = { smile: 0.35, browDown: 0 };
     else if (valence < -0.35) tgt = { smile: 0, browDown: 0.3 };
     emoTarget = tgt;
   }
