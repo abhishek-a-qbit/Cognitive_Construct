@@ -1,0 +1,242 @@
+/* 3D humanlike avatar — Ready Player Me (CC BY-NC-SA 4.0), rendered in three.js.
+ *
+ * The scaffold model (Ada placeholder from RPM's animation library) has no face
+ * blendshapes; a custom avatar downloaded from models.readyplayer.me with
+ * ?morphTargets=ARKit,Oculus Visemes unlocks the full face automatically —
+ * this driver detects whatever the loaded model offers:
+ *
+ *   viseme_aa/E/I/O/U/FF/TH/PP/... — Rhubarb viseme lip-sync (same track as before)
+ *   eyeBlinkLeft/Right             — natural randomized blinking
+ *   mouthSmile/browDown/...        — parametric emotion
+ *
+ * Always present (bone-driven, model-agnostic):
+ *   idle animation retargeted from idle.glb, eye-bone gaze following the mouse,
+ *   procedural head sway.
+ */
+
+const Avatar = (() => {
+  const MODEL_PATH = '/static/models/rpm/ada.glb';
+  const IDLE_PATH = '/static/models/rpm/idle.glb';
+  let ready = false;
+
+  let renderer, scene, camera, clock;
+  let model = null, mixer = null;
+  let headBone = null, neckBone = null, leftEye = null, rightEye = null;
+  let morphMesh = null, morphDict = null, morphInfluences = null;
+
+  // live state
+  const visemeCur = {};      // eased viseme weights
+  let visemeTargets = null;  // rhubarb-driven, else null → amplitude fallback
+  let ampTarget = 0, ampCur = 0;
+  const emoCur = { smile: 0, browDown: 0, cheek: 0 };
+  let emoTarget = { smile: 0, browDown: 0, cheek: 0 };
+  const mouse = { x: 0, y: 0 };
+  let blinkAt = 0, blinkT = -1;
+
+  // Rhubarb shape → Oculus viseme blendshape (+ jaw fallback weight)
+  const VISEME_MAP = {
+    A: { viseme_PP: 1.0 },                          // closed (m/b/p)
+    B: { viseme_kk: 0.7 },                          // slightly open consonants
+    C: { viseme_E: 0.85 },                          // mid open (eh)
+    D: { viseme_aa: 1.0 },                          // wide open (aa)
+    E: { viseme_O: 0.95 },                          // rounded (oh)
+    F: { viseme_U: 0.85 },                          // puckered (oo/w)
+    G: { viseme_FF: 0.9 },                          // teeth-lip (f/v)
+    H: { viseme_TH: 0.8 },                          // tongue (l/th)
+    X: {},                                          // silence
+  };
+
+  function hasMorph(name) {
+    return morphDict && morphDict[name] !== undefined;
+  }
+
+  function setMorph(name, value) {
+    if (hasMorph(name)) morphInfluences[morphDict[name]] = value;
+  }
+
+  async function init() {
+    const container = document.getElementById('avatar-stage');
+    if (!container || typeof THREE === 'undefined') return;
+
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    clock = new THREE.Clock();
+
+    // head-and-shoulders portrait framing, like a video call
+    camera = new THREE.PerspectiveCamera(32, 1, 0.05, 20);
+    camera.position.set(0, 1.52, 0.62);
+    camera.lookAt(0, 1.5, 0);
+
+    // soft studio light — warm key, cool fill
+    scene.add(new THREE.HemisphereLight(0xfff5ee, 0x223344, 0.9));
+    const key = new THREE.DirectionalLight(0xffffff, 1.1);
+    key.position.set(1.2, 2.2, 1.5);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x8899ff, 0.4);
+    rim.position.set(-1.5, 1.8, -1.2);
+    scene.add(rim);
+
+    function resize() {
+      const w = container.clientWidth, h = container.clientHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    new ResizeObserver(resize).observe(container);
+    resize();
+
+    const loader = new THREE.GLTFLoader();
+    try {
+      const gltf = await new Promise((res, rej) => loader.load(MODEL_PATH, res, undefined, rej));
+      model = gltf.scene;
+      scene.add(model);
+
+      model.traverse((o) => {
+        if (o.isBone) {
+          if (o.name === 'Head') headBone = o;
+          else if (o.name === 'Neck') neckBone = o;
+          else if (o.name === 'LeftEye') leftEye = o;
+          else if (o.name === 'RightEye') rightEye = o;
+        }
+        // grab the first mesh that actually carries morph targets
+        if (!morphMesh && o.morphTargetDictionary && Object.keys(o.morphTargetDictionary).length) {
+          morphMesh = o;
+          morphDict = o.morphTargetDictionary;
+          morphInfluences = o.morphTargetInfluences;
+        }
+        if (o.isMesh) o.frustumCulled = false; // skinned mesh bounds are unreliable
+      });
+    } catch (e) {
+      console.error('3D model load failed:', e);
+      container.innerHTML = '<div style="color:#777;font-style:italic;padding:40px">(the 3D model failed to load — check console)</div>';
+      return;
+    }
+
+    // idle animation — retargeted clip, same RPM skeleton
+    try {
+      const idleGltf = await new Promise((res, rej) => loader.load(IDLE_PATH, res, undefined, rej));
+      if (idleGltf.animations.length) {
+        mixer = new THREE.AnimationMixer(model);
+        const action = mixer.clipAction(idleGltf.animations[0]);
+        action.play();
+      }
+    } catch (e) { /* no idle — procedural sway still gives life */ }
+
+    document.addEventListener('mousemove', (ev) => {
+      mouse.x = (ev.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = (ev.clientY / window.innerHeight) * 2 - 1;
+    });
+
+    renderer.setAnimationLoop(tick);
+    ready = true;
+  }
+
+  function tick() {
+    const dt = clock.getDelta();
+    const t = clock.elapsedTime;
+    if (mixer) mixer.update(dt);
+
+    // ---- gaze: eyes lead, head follows a little — quintessentially human
+    const gazeX = mouse.x * 0.5, gazeY = -mouse.y * 0.3;
+    for (const eye of [leftEye, rightEye]) {
+      if (!eye) continue;
+      eye.rotation.y += (gazeX * 0.6 - eye.rotation.y) * 0.12;
+      eye.rotation.x += (gazeY * 0.4 - eye.rotation.x) * 0.12;
+    }
+    if (headBone) {
+      headBone.rotation.y += (mouse.x * 0.22 - headBone.rotation.y) * 0.05;
+      headBone.rotation.x += (-mouse.y * 0.10 - headBone.rotation.x) * 0.05;
+      // micro-sway on top — never perfectly still
+      headBone.rotation.z = Math.sin(t * 0.6) * 0.012;
+    }
+
+    // ---- blinking: randomized intervals, ~140ms lid close-open
+    if (blinkT < 0 && t > blinkAt) { blinkT = t; }
+    if (blinkT >= 0) {
+      const phase = (t - blinkT) / 0.14;
+      if (phase >= 1) {
+        blinkT = -1;
+        blinkAt = t + 1.8 + Math.random() * 3.5;
+        setMorph('eyeBlinkLeft', 0); setMorph('eyeBlinkRight', 0);
+      } else {
+        const w = Math.sin(phase * Math.PI);
+        setMorph('eyeBlinkLeft', w); setMorph('eyeBlinkRight', w);
+      }
+    }
+
+    // ---- lip-sync: viseme morphs if the model has them (custom RPM avatar),
+    // else nothing — the scaffold model is faceless, honest degradation
+    if (morphMesh) {
+      // decay all visemes toward zero, then raise active ones
+      const targets = visemeTargets || {};
+      const amp = visemeTargets ? 0 : (ampCur += (ampTarget - ampCur) * 0.5);
+      for (const key of Object.keys(VISEME_MAP)) {
+        for (const morph of Object.keys(VISEME_MAP[key])) {
+          visemeCur[morph] = visemeCur[morph] || 0;
+        }
+      }
+      const seen = new Set();
+      if (visemeTargets) {
+        for (const [morph, w] of Object.entries(visemeTargets)) {
+          visemeCur[morph] = (visemeCur[morph] || 0) + (w - (visemeCur[morph] || 0)) * 0.5;
+          seen.add(morph);
+        }
+      } else if (amp > 0.02 && hasMorph('viseme_aa')) {
+        // amplitude fallback → open/close on aa
+        visemeCur['viseme_aa'] = (visemeCur['viseme_aa'] || 0) + (amp - (visemeCur['viseme_aa'] || 0)) * 0.5;
+        seen.add('viseme_aa');
+      }
+      for (const morph of Object.keys(visemeCur)) {
+        if (!seen.has(morph)) visemeCur[morph] *= 0.7; // ease back to silence
+        setMorph(morph, Math.max(0, Math.min(1, visemeCur[morph])));
+      }
+
+      // ---- parametric emotion, slow drift like feelings
+      for (const k of ['smile', 'browDown']) {
+        emoCur[k] += (emoTarget[k] - emoCur[k]) * 0.05;
+      }
+      setMorph('mouthSmileLeft', emoCur.smile);
+      setMorph('mouthSmileRight', emoCur.smile);
+      setMorph('browDownLeft', emoCur.browDown);
+      setMorph('browDownRight', emoCur.browDown);
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  // ---------- public API (identical to the Live2D driver) ----------
+
+  function setExpression(expr) {
+    if (!expr) return;
+    const display = (expr.display || '').toLowerCase();
+    const valence = expr.valence ?? 0;
+    let tgt = { smile: 0, browDown: 0 };
+    if (/angry|frustrat|irritat/.test(display)) tgt = { smile: 0, browDown: 0.8 };
+    else if (/sad|hurt|grief|lonely|frown|disappoint/.test(display)) tgt = { smile: 0, browDown: 0.35 };
+    else if (/smile|happy|joy|delight|excited|playful|grin|laugh|warm|love|grateful/.test(display)) tgt = { smile: 0.75, browDown: 0 };
+    else if (valence > 0.35) tgt = { smile: 0.5, browDown: 0 };
+    else if (valence < -0.35) tgt = { smile: 0, browDown: 0.3 };
+    emoTarget = tgt;
+  }
+
+  function setMouthOpen(v) {
+    ampTarget = Math.max(0, Math.min(1, v * 1.7));
+  }
+
+  function setViseme(shape) {
+    visemeTargets = VISEME_MAP[shape] || VISEME_MAP.X;
+  }
+  function clearVisemes() { visemeTargets = null; }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+
+  return { setExpression, setMouthOpen, setViseme, clearVisemes, get ready() { return ready; } };
+})();

@@ -98,6 +98,14 @@ body {
   inset: 0;
 }
 
+#rpm-credit {
+  font-size: 9px;
+  color: #4a4d5a;
+  text-align: center;
+  margin-top: -4px;
+  font-family: 'Segoe UI', sans-serif;
+}
+
 #mic-row {
   display: flex;
   align-items: center;
