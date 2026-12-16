@@ -22,7 +22,10 @@ const Avatar = (() => {
   let renderer, scene, camera, clock;
   let model = null, mixer = null;
   let headBone = null, neckBone = null, leftEye = null, rightEye = null, spineBone = null;
-  let morphMesh = null, morphDict = null, morphInfluences = null;
+  // Every mesh carrying morphs (head, teeth, eyes in RPM exports share the
+  // same target layout — drive them all or the teeth stay shut inside an
+  // open mouth). Each entry: {dict, influences}.
+  let morphMeshes = [];
 
   // live state
   const visemeCur = {};      // eased viseme weights
@@ -47,11 +50,14 @@ const Avatar = (() => {
   };
 
   function hasMorph(name) {
-    return morphDict && morphDict[name] !== undefined;
+    return morphMeshes.some((m) => m.dict[name] !== undefined);
   }
 
   function setMorph(name, value) {
-    if (hasMorph(name)) morphInfluences[morphDict[name]] = value;
+    for (const m of morphMeshes) {
+      const idx = m.dict[name];
+      if (idx !== undefined) m.influences[idx] = value;
+    }
   }
 
   async function init() {
@@ -106,11 +112,9 @@ const Avatar = (() => {
           else if (n.endsWith('righteye')) rightEye = o;
           else if (n.includes('spine')) spineBone = o;  // last match wins → upper chest
         }
-        // grab the first mesh that actually carries morph targets
-        if (!morphMesh && o.morphTargetDictionary && Object.keys(o.morphTargetDictionary).length) {
-          morphMesh = o;
-          morphDict = o.morphTargetDictionary;
-          morphInfluences = o.morphTargetInfluences;
+        // collect every mesh that carries morph targets
+        if (o.morphTargetDictionary && Object.keys(o.morphTargetDictionary).length) {
+          morphMeshes.push({ dict: o.morphTargetDictionary, influences: o.morphTargetInfluences });
         }
         if (o.isMesh) o.frustumCulled = false; // skinned mesh bounds are unreliable
       });
@@ -180,7 +184,7 @@ const Avatar = (() => {
 
     // ---- lip-sync: viseme morphs if the model has them (custom RPM avatar),
     // else nothing — the scaffold model is faceless, honest degradation
-    if (morphMesh) {
+    if (morphMeshes.length) {
       // decay all visemes toward zero, then raise active ones
       const targets = visemeTargets || {};
       const amp = visemeTargets ? 0 : (ampCur += (ampTarget - ampCur) * 0.5);
