@@ -51,12 +51,11 @@ def describe_traits(traits: dict[str, float]) -> str:
 
 # Seconds of silence before the mind starts wandering (Megaplan SS4.2.11)
 IDLE_THRESHOLD = 45.0
-# Minimum gap between autonomous idle thoughts (don't ramble).
-# Every idle thought is one workspace generation — on a cloud backend with a
-# daily quota, a 30s cadence would burn thousands of calls a day just by
-# leaving the tab open, so the wandering mind slows down instead of dying.
-IDLE_COOLDOWN_LOCAL = 30.0
-IDLE_COOLDOWN_CLOUD = 240.0
+# Gap between autonomous idle thoughts. THINKING cadence only — speech is
+# gated separately below. The interval is jittered per-tick (a mind does not
+# think on a metronome), and stretched on cloud backends for quota reasons.
+IDLE_COOLDOWN_LOCAL = (20.0, 60.0)
+IDLE_COOLDOWN_CLOUD = (150.0, 420.0)
 
 
 class Mind:
@@ -101,6 +100,9 @@ class Mind:
         self.first_met: float = time.time()
         self.closeness: float = 0.0  # 0 = stranger, 1 = deep bond; grows over weeks
         self._recent_idle_episode_ids: list[str] = []
+
+        self._next_idle_in: float = 0.0  # jittered thinking cadence
+        self.last_unprompted_speech: float = 0.0  # refractory: speech is rare
 
         # Stream of consciousness continuity (Megaplan SS4.2.4 extension):
         # recent inner thoughts, so each cycle continues the mind's thread
@@ -356,9 +358,11 @@ class Mind:
         now = time.time()
         if now - self.last_interaction < IDLE_THRESHOLD:
             return None
-        cooldown = IDLE_COOLDOWN_LOCAL if self.workspace.kind == "ollama" else IDLE_COOLDOWN_CLOUD
-        if now - self.last_idle_thought < cooldown:
+        if now - self.last_idle_thought < self._next_idle_in:
             return None
+        import random as _r
+        lo, hi = IDLE_COOLDOWN_LOCAL if self.workspace.kind == "ollama" else IDLE_COOLDOWN_CLOUD
+        self._next_idle_in = _r.uniform(lo, hi)  # next thought arrives when it arrives
 
         self.drives.update(idle=True)
         self.last_idle_thought = now
@@ -414,6 +418,32 @@ class Mind:
             "idle": True,
         }
         bc = await self.workspace.broadcast(focus, context, think=False, history=self.history)
+
+        # Unprompted speech gate (user feedback: clockwork chatter feels artificial).
+        # Inner life is constant; speaking aloud unprompted is a significant act
+        # governed by pressure, not cadence. The urge to speak rises with the
+        # emotional intensity of the thought, the closeness of the bond (strangers
+        # mostly keep their thoughts to themselves), and long silence — and even
+        # then, chance decides. Most idle thoughts therefore stay private, which
+        # is exactly what makes the spoken ones feel meant.
+        if bc.say:
+            import random as _r2
+            intensity = float(bc.emotion_appraisal.get("intensity") or 0.0)
+            minutes_since_speech = (now - self.last_unprompted_speech) / 60.0 if self.last_unprompted_speech else 60.0
+            urge = (
+                0.08                       # baseline: occasionally a whim
+                + 0.50 * max(0.0, intensity)   # pressing feelings demand voice
+                + 0.35 * self.closeness        # intimacy loosens the tongue
+                + min(0.25, minutes_since_speech / 120.0)  # silence slowly builds pressure
+            )
+            # refractory period: having just spoken, she falls quiet for a while
+            if minutes_since_speech < 8:
+                urge *= 0.25
+            if _r2.random() > min(0.9, urge):
+                bc.say = None  # the thought happened; she simply kept it to herself
+            else:
+                self.last_unprompted_speech = now
+
         self._apply_broadcast(bc, None)
         self.total_cycles += 1
         self.save_state()

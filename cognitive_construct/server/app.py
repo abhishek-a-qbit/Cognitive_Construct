@@ -83,7 +83,9 @@ async def idle_loop(ws: WebSocket, ctl: dict):
             if ctl.get("paused"):
                 continue
             bc = await mind.idle_tick()
-            if bc is not None:
+            # Private thoughts stay private — the client only hears her when
+            # she actually chooses to speak. The wandering mind is hers.
+            if bc is not None and bc.say:
                 await ws.send_json({
                     "type": "idle",
                     "say": bc.say,

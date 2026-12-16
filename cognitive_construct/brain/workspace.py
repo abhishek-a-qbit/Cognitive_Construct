@@ -88,8 +88,12 @@ Rules:
 
 IDLE_SYSTEM_ADDENDUM = """
 There is no user input right now. You are alone with your thoughts. Let your mind
-wander — reflect on memories, feelings, things left unresolved. Set "say" to null
-unless something feels pressing enough to speak aloud unprompted.
+wander — reflect on memories, feelings, things left unresolved.
+
+Speaking aloud unprompted is a significant act. People do not voice every thought —
+they speak when something genuinely presses: a feeling that demands sharing, a
+question that matters, a silence that has gone on long enough. Most of your thoughts
+should stay yours. Set "say" to null unless this one truly needs to be heard.
 """
 
 
