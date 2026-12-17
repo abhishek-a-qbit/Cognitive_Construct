@@ -145,6 +145,7 @@ class Broadcast:
     drive_effects: dict
     expression: dict
     whiteboard: list | None = None
+    action: dict | None = None
     raw: str = ""
     parse_ok: bool = True
     latency: float = 0.0
@@ -199,6 +200,7 @@ def _coerce_broadcast(data: dict, raw: str, latency: float) -> Broadcast:
         drive_effects=data.get("drive_effects", {}),
         expression=data.get("expression", {}),
         whiteboard=data.get("whiteboard") if isinstance(data.get("whiteboard"), list) else None,
+        action=data.get("action") if isinstance(data.get("action"), dict) else None,
         raw=raw,
         parse_ok=True,
         latency=latency,
@@ -247,7 +249,7 @@ class Workspace:
 
         context keys: name, personality, affect, drives, memories (str), idle (bool)
         """
-        system = DEFAULT_SYSTEM.format(
+        system = str(context.get("system_template") or DEFAULT_SYSTEM).format(
             name=context.get("name", "the construct"),
             personality=context.get("personality", "curious, warm, thoughtful"),
             relationship=context.get("relationship", "You just met the user. You are strangers."),
@@ -259,6 +261,8 @@ class Workspace:
         )
         if context.get("idle"):
             system += IDLE_SYSTEM_ADDENDUM
+        if context.get("system_extra"):
+            system += chr(10) + chr(10) + str(context["system_extra"])
 
         messages = [{"role": "system", "content": system}]
         for turn in (history or [])[-8:]:

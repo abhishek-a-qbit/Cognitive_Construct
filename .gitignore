@@ -29,3 +29,17 @@ Thumbs.db
 .env
 Review*.txt
 vendor_bin/
+
+# Minecraft world runtime (server jar, world data, logs — regenerable, huge)
+mc_server/
+
+# Node body service dependencies
+body/node_modules/
+node_modules/
+
+# Sandbox minds' memories (private, like data/)
+sandbox_data/
+
+# Backups
+*.bak
+

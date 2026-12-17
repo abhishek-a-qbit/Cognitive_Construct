@@ -42,3 +42,20 @@ Model weights (gitignored, download once into `models/`):
 Lip-sync: download Rhubarb Lip Sync for Windows from
 https://github.com/DanielSWolf/rhubarb-lip-sync/releases and extract into `vendor_bin/rhubarb/`
 (needs `rhubarb.exe` + `res/`).
+
+## The embodied world (experimental)
+
+Three minds — Ada, Kael, Mira — living continuously in a Minecraft world, with
+full cognitive architecture each. Ada shares her memory with the chat mind:
+one self, two lives.
+
+Setup (one time):
+1. Java 21+ and Node 22 required.
+2. `mc_server/`: download a vanilla 1.21.4 server.jar, accept eula, set
+   `online-mode=false` + rcon (see scripts/run_world.py for the password it expects).
+3. `body/`: `npm install` then `node body_service.js` — the sensory/motor bridge.
+4. Start the minecraft server, then: `python scripts/run_world.py`
+
+Watch: browser views at http://127.0.0.1:3001-3003 (one per mind); full narrated
+feed with inner thoughts in `sandbox_data/world.log`.
+Talk to them while the world runs: `python scripts/whisper.py`
