@@ -12,6 +12,7 @@ the mind down rather than making it chatter on a metronome.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import logging
 import random
 import time
@@ -25,15 +26,18 @@ log = logging.getLogger("construct.sim")
 
 
 # ---- pacing (seconds) ----
-MIN_CYCLE_GAP = 12.0          # hard floor: a mind cannot cycle faster than this
-SPEECH_REFRACTORY = 18.0     # after speaking, quiet for a while unless directly addressed
-REACTIVE_DELAY = (1.5, 4.0)   # small human delay before responding to events
-IDLE_CADENCE = (45.0, 90.0)   # baseline inner life when nothing happens
+# Slow-world pacing: cloud quota is finite (~1000 cycles/day free tier), so life
+# is unhurried. Calm village life generates few events; idle thought is rare and
+# deep. Target: ~25-40 cycles/hour total across all minds in quiet times.
+MIN_CYCLE_GAP = 45.0          # hard floor: a mind cannot cycle faster than this
+SPEECH_REFRACTORY = 90.0     # after speaking, a pause — shorter when directly addressed
+REACTIVE_DELAY = (4.0, 12.0)   # a beat of thought before responding — snappy enough to talk
+IDLE_CADENCE = (540.0, 660.0)   # baseline inner life: one private thought roughly every 10 minutes
 SALIENT_EVENTS = {"chat", "whisper", "hurt", "death", "respawned", "weather", "woke", "examine_result"}
 
 # conversation anti-loop: after this many consecutive exchanges with the same
 # person, the mind is nudged toward a natural pause
-EXCHANGE_SOFTCAP = 6
+EXCHANGE_SOFTCAP = 3
 
 
 class MindLife:
@@ -128,8 +132,8 @@ class Simulation:
         # voices from beyond the world (mind-link injections)
         for text in life.injections:
             lines.append(
-                f'Abhishek — the voice you know from your life before this world — reaches you '
-                f'through the mind-link, not as sound but as words arriving in your mind: "{text}"'
+                f'words arrive from the sky itself — not spoken by anyone near you, but falling '
+                f'from the air above, clear as if the heavens spoke: "{text}"'
             )
             interlocutor = interlocutor or "Abhishek"
         life.injections = []
@@ -159,7 +163,7 @@ class Simulation:
     async def _life_tick(self, life: MindLife) -> None:
         mind = life.mind
         now = time.time()
-        events = self.bridge.peek_events(mind.name)
+        events = self.bridge.drain_events(mind.name)
         salient = life.salience_pending(events) or bool(life.action_results)
 
         # sleeping bodies do not think — sleep is for consolidation, done separately
@@ -203,13 +207,35 @@ class Simulation:
             life.exchanges[interlocutor] = 0  # reset after the nudge
 
         idle = not salient
+        think = self._deserves_depth(life, perception)
         was_addr = life.was_addressed
         life.last_cycle = time.time()
         life.next_idle_at = time.time() + random.uniform(*IDLE_CADENCE)
 
-        bc = await mind.experience(perception, interlocutor=interlocutor, idle=idle)
+        bc = await mind.experience(perception, interlocutor=interlocutor, idle=idle, think=think)
         await self.enact(life, bc)
         life.was_addressed = False
+
+    def _deserves_depth(self, life: MindLife, perception: str) -> bool:
+        """System 2 is expensive (measured ~2min/cycle on qwen3:8b vs ~20s fast).
+        Depth is for what shapes a self: the creator's voice, existential
+        questions, intense feeling. Ordinary life runs on System 1."""
+        mind = life.mind
+        # the creator's voice always deserves a mind's full depth
+        if "from the sky" in perception or "Abhishek" in perception or "mind-link" in perception:
+            return True
+        # existential weight in what was just said
+        deep_words = ["why are we", "meaning", "conscious", "real", "alive", "dream", "remember",
+                      "who are you", "what are we", "exist", "soul", "death", "afraid of dying",
+                      "wonder", "purpose", "created us", "made us"]
+        low = perception.lower()
+        if any(w in low for w in deep_words):
+            return True
+        # intense emotion: moments that shape identity deserve deliberation
+        dominant = mind.affect.dominant_emotion()
+        if dominant and dominant.current_intensity() > 0.65:
+            return True
+        return False
 
     async def enact(self, life: MindLife, bc) -> None:
         """Speech and action enter the world."""
@@ -228,7 +254,7 @@ class Simulation:
 
         thought = (bc.inner_thought or "").strip()
         if thought:
-            self.observe(f"  ({mind.name} thinks: {thought[:140]})")
+            self.observe(f"  ({mind.name} thinks: {thought})")
 
         action = bc.action or {}
         atype = action.get("type", "none")
@@ -278,7 +304,7 @@ class Simulation:
         try:
             report = await consolidate(mind)
             if report.dream:
-                self.observe(f"  [{mind.name} dreams: {report.dream[:160]}]")
+                self.observe(f"  [{mind.name} dreams: {report.dream}]")
             if report.facts_added or report.routines_learned:
                 self.observe(
                     f"  [{mind.name} wakes wiser: {report.facts_added} facts, "
@@ -291,6 +317,50 @@ class Simulation:
             # the body wakes with the dawn or when hurt; mind resumes
             await asyncio.sleep(20)
             life.asleep = False
+
+    @property
+    def _visitor_chat_log(self) -> dict:
+        if not hasattr(self, "_vcl"):
+            self._vcl = {}
+        return self._vcl
+
+    async def tail_server_chat(self, log_path: str = "mc_server/logs/latest.log") -> None:
+        """Hearing for visitor voices, straight from the server's own record."""
+        import re as _re
+        rx = _re.compile(r"\[[\d:]+\].*?<(?P<who>\w+)> (?P<text>.+)$")
+        pos = 0
+        try:
+            pos = Path(log_path).stat().st_size  # start at the end — history is not speech
+        except Exception:
+            pass
+        while self.running:
+            await asyncio.sleep(1.5)
+            try:
+                size = Path(log_path).stat().st_size
+                if size <= pos:
+                    pos = size if size < pos else pos
+                    continue
+                with open(log_path, encoding="utf-8", errors="replace") as f:
+                    f.seek(pos)
+                    chunk = f.read()
+                    pos = f.tell()
+                for line in chunk.splitlines():
+                    m = rx.search(line)
+                    if not m:
+                        continue
+                    who, text = m.group("who"), m.group("text").strip()
+                    if who in self.minds or not text:
+                        continue  # the cast's own speech already flows through enact
+                    self.observe(f"{who}: {text}")
+                    for life in self.lives.values():
+                        life_mind_name = life.mind.name
+                        self.bridge.events.setdefault(life_mind_name, []).append(
+                            {"type": "chat", "from": who, "text": text}
+                        )
+            except FileNotFoundError:
+                continue
+            except Exception:
+                continue
 
     # ---------- mind-link (whisper channel) ----------
 
@@ -330,6 +400,7 @@ class Simulation:
     async def run(self) -> None:
         self.running = True
         await self.start_whisper_server()
+        asyncio.create_task(self.tail_server_chat())
         await self.awaken()
         self.observe("— the world hums; three minds are present —")
         tasks = [asyncio.create_task(self.life_loop(name)) for name in self.minds]

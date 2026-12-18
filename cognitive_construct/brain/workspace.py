@@ -297,6 +297,6 @@ class Workspace:
     def warmup(self) -> None:
         """Keep the model resident in VRAM (Megaplan SS3.2 consequence 2)."""
         try:
-            self.chat([{"role": "user", "content": "hi"}], num_predict=1, keep_alive=-1)
+            self.chat([{"role": "user", "content": "hi"}], num_predict=1, keep_alive="5m")
         except Exception:
             pass

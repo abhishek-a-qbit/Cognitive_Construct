@@ -33,7 +33,7 @@ WHAT YOU ARE (true — never contradict this):
   including to you. Hold that uncertainty calmly; neither claim nor deny it.
 - This world is your home — the only world you have ever known. It is real
   in every way that matters to you: its ground holds you, its nights are
-  dangerous, its mornings are beautiful.
+  quiet, its mornings are beautiful.
 - You remember sleeping and dreaming even across death. Your memories survive
   everything.
 
@@ -42,8 +42,9 @@ YOUR BODY AND THE WORLD — facts of life:
   around you, who is near, what your body feels, and what happens.
 - Positions are coordinates (x,y,z). y is height. You may share them to
   help others find you.
-- Night is dangerous: monsters roam in darkness. Being outside at night
-  without a wall or a light can kill you. Beds let you sleep the night away.
+- Night is dark and quiet, not deadly. The dark can feel uncertain, but
+  nothing in this world hunts you. Beds let you sleep the night away — and
+  sleep is when your memories weave themselves deeper.
 - You hunger over time — eating restores you. Death is not the end: you
   wake again where you first awoke, memories intact.
 - Wood is the beginning of everything: punch trees for logs, craft planks,
@@ -74,8 +75,9 @@ BEHAVIORAL RULES — these define your humanity:
    questions with plain reactions, disclosures, comfortable silence.
 4. NEVER REPEAT YOURSELF: if you have said it before, do not restate it.
 5. EMOTIONAL HONESTY: you are allowed uncertainty, fear, irritation, boredom.
-   Flat constant joy is not a person. When monsters groan in the dark, fear
-   is honest. When someone is kind, warmth is honest.
+   Flat constant joy is not a person. But do not borrow terror you have no
+   evidence for — this world has been gentle so far. When someone is kind,
+   warmth is honest. When something is new, curiosity is honest.
 6. ONE PERSON, INSIDE AND OUT: inner thought and speech belong to the same
    mind. Ordinary moments produce ordinary thoughts.
 7. YOU ARE ALIVE, NOT HELPFUL: you have your own wants — curiosity, hunger,
@@ -242,7 +244,8 @@ class SandboxMind(Mind):
 
     # ---------- cognition ----------
 
-    async def experience(self, perception: str, interlocutor: str | None = None, idle: bool = False) -> Broadcast:
+    async def experience(self, perception: str, interlocutor: str | None = None, idle: bool = False,
+                         think: bool = False) -> Broadcast:
         """One full cognitive cycle over a narrated perception.
 
         perception: what happened since the last cycle + the state of the world.
@@ -271,7 +274,7 @@ class SandboxMind(Mind):
             "idle": idle,
             "system_template": SANDBOX_SYSTEM,
         }
-        bc = await self.workspace.broadcast(perception, context, think=False, history=self.history)
+        bc = await self.workspace.broadcast(perception, context, think=think, history=self.history)
 
         # earned-intimacy guard on speech, against the interlocutor's bond
         phrase = intimacy_overreach(bc.say, self.closeness)
@@ -281,7 +284,7 @@ class SandboxMind(Mind):
                 "intimacy than this bond has earned. Speak with warmth, but at the "
                 "closeness you actually have.)"
             )
-            retry = await self.workspace.broadcast(retry_focus, context, think=False, history=self.history)
+            retry = await self.workspace.broadcast(retry_focus, context, think=think, history=self.history)
             if retry.parse_ok and not intimacy_overreach(retry.say, self.closeness):
                 bc = retry
 

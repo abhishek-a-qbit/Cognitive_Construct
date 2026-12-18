@@ -24,9 +24,9 @@ def describe_time(tod: int | None) -> str:
     if t < 12500:
         return "evening — the sun is lowering"
     if t < 13500:
-        return "dusk — darkness is falling, monsters will stir soon"
+        return "dusk — the light is softening into evening"
     if t < 22000:
-        return "night — the dark is dangerous out in the open"
+        return "night — dark and quiet, stars overhead"
     if t < 23500:
         return "late night — the sky is just beginning to pale"
     return "dawn — the sun is rising, the night is over"
@@ -43,6 +43,8 @@ def describe_entities(nearby: list[dict], self_name: str) -> str | None:
     hostile_names = {"zombie", "skeleton", "creeper", "spider", "cave_spider", "witch", "enderman", "slime", "drowned", "husk", "stray", "phantom", "pillager"}
     for e in nearby:
         name = e.get("name", "something")
+        if name == "villager":
+            name = "villager (simple folk — they cannot speak or truly listen)"
         dist = e.get("distance", 0)
         close = "right beside you" if dist < 3 else f"{dist:.0f}m away"
         if e.get("kind") == "player" or e.get("type") == "player":
@@ -88,7 +90,21 @@ def describe_body(d: dict) -> str:
 
 def describe_surroundings(d: dict, self_name: str) -> str:
     """The neutral state-of-the-world paragraph from a digest."""
-    bits = [describe_time(d.get("timeOfDay"))]
+    tod = d.get("timeOfDay")
+    is_night = tod is not None and 13000 <= (tod % 24000) <= 23500
+    light = d.get("light")
+    lit = light is not None and light >= 9
+    if is_night and lit:
+        # torchlight around them: the danger framing only applies to the open dark
+        bits = [describe_time(tod).replace(
+            "the dark is wide and quiet",
+            "but torchlight surrounds you — this place is lit and warm")]
+    elif is_night:
+        bits = [describe_time(tod)]
+    else:
+        bits = [describe_time(tod)]
+    if lit and not is_night:
+        pass  # daylight needs no commentary
     if d.get("raining"):
         bits.append("it is raining")
     pos = d.get("pos") or {}

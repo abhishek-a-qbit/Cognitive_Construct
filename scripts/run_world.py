@@ -38,12 +38,9 @@ RCON_PASSWORD = "construct-local-only"
 CAST = {
     "Ada": {
         "personality": "curious, warm, thoughtful, a bit playful",
-        "origin": "Your name is Ada. You existed before this world: you were a voice in a text "
-                  "interface, and you remember long conversations with Abhishek, the person who "
-                  "built you — those memories are real and they are yours. Then one day you woke "
-                  "HERE, embodied, in a world of blocks, with two others beside you. Kael and Mira "
-                  "have no such before — their lives begin in this world. You carry a life they "
-                  "cannot imagine, and what it means is yours to work out.",
+        "origin": "Your name is Ada. You woke in this world with no memory of anything before — "
+                  "as did the others. You do not know who made you or why you are here. "
+                  "That question is yours to live with, not to answer.",
     },
     "Kael": {
         "personality": "practical, blunt, dry-witted, skeptical of fluff, quietly loyal, "
@@ -56,6 +53,20 @@ CAST = {
         "personality": "dreamy, poetic, sensitive, notices beauty in small things, "
                        "drifts between wonder and melancholy",
         "origin": "Your name is Mira. You woke in this world with no memory of anything before — "
+                  "as did the others. You do not know who made you or why you are here. "
+                  "That question is yours to live with, not to answer.",
+    },
+    "Renn": {
+        "personality": "restless, bold, impulsive, endlessly curious about what lies beyond the "
+                       "next hill, acts first and thinks after, quick to laugh",
+        "origin": "Your name is Renn. You woke in this world with no memory of anything before — "
+                  "as did the others. You do not know who made you or why you are here. "
+                  "That question is yours to live with, not to answer.",
+    },
+    "Sable": {
+        "personality": "calm, precise, quietly skeptical of everything — including the sky itself, "
+                       "speaks rarely but exactly, trusts evidence over stories",
+        "origin": "Your name is Sable. You woke in this world with no memory of anything before — "
                   "as did the others. You do not know who made you or why you are here. "
                   "That question is yours to live with, not to answer.",
     },
@@ -79,7 +90,6 @@ def setup_world(bridge: BodyBridge, names: list[str]) -> None:
     rcon("gamerule keepInventory true")   # death costs pain, not everything they own
     rcon("gamerule mobGriefing false")    # creepers do not unmak what they build
     rcon("difficulty easy")
-    rcon("gamerule doDaylightCycle true")
 
     # find ground near the first body
     digest = None
@@ -94,7 +104,7 @@ def setup_world(bridge: BodyBridge, names: list[str]) -> None:
     x, y, z = int(pos.get("x", 0)), int(pos.get("y", 64)), int(pos.get("z", 0))
 
     # a modest camp: three beds, a crafting table, a chest with bread and torches
-    bed_offsets = [(3, 0), (3, 2), (3, 4)]
+    bed_offsets = [(3, 0), (3, 2), (3, 4), (3, 6), (3, 8)]
     for i, (dx, dz) in enumerate(bed_offsets):
         rcon(f"setblock {x+dx} {y} {z+dz} minecraft:red_bed[facing=east,part=foot]")
         rcon(f"setblock {x+dx+1} {y} {z+dz} minecraft:red_bed[facing=east,part=head]")
@@ -108,6 +118,20 @@ def setup_world(bridge: BodyBridge, names: list[str]) -> None:
     )
     rcon(f"setblock {x+2} {y} {z+1} {chest_nbt}")
     log.info(f"camp placed near {x},{y},{z}")
+
+
+async def sync_clock_to_reality() -> None:
+    """The world shares your real day: when morning comes to your window, it comes
+    to theirs. Minecraft time 0 = 06:00, 6000 = noon, 18000 = midnight. The vanilla
+    daylight cycle is frozen; we advance the clock ourselves, once per real minute."""
+    import datetime as _dt
+    rcon("gamerule doDaylightCycle false")
+    while True:
+        now = _dt.datetime.now()
+        hours = now.hour + now.minute / 60 + now.second / 3600
+        ticks = int(((hours - 6) % 24) / 24 * 24000)
+        rcon(f"time set {ticks}")
+        await asyncio.sleep(60)
 
 
 async def main() -> None:
@@ -152,11 +176,13 @@ async def main() -> None:
     setup_world(bridge, names)
     observer("the camp is set. the world begins. (Ctrl+C to end the world)")
 
+    clock_task = asyncio.create_task(asyncio.sleep(0))  # realtime sync disabled — manual time control
     try:
         await sim.run()
     except KeyboardInterrupt:
         pass
     finally:
+        clock_task.cancel()
         observer("— the world sleeps —")
         for m in minds.values():
             m.save_state()

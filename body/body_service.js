@@ -104,7 +104,7 @@ function spawnBody(name, options) {
       try {
         const { mineflayer: viewer } = require('prismarine-viewer')
         const port = VIEWER_BASE_PORT + body.viewerIndex
-        viewer(bot, { port, firstPerson: false, viewDistance: 4 })
+        viewer(bot, { port, firstPerson: false, viewDistance: 8 })
         console.log(`[body] ${name} viewable at http://127.0.0.1:${port}`)
       } catch (err) {
         console.log(`[body] viewer unavailable for ${name}:`, err.message)
@@ -126,6 +126,17 @@ function spawnBody(name, options) {
     send({ type: 'event', bot: name, event: { type: 'death' } })
     setTimeout(() => { try { bot.respawn() } catch {} }, 2000)
   })
+  const reembody = (why) => {
+    if (!bodies.has(name)) return
+    console.log(`[body] ${name} lost its body (${why}) — re-embodying in 5s`)
+    try { bot.quit() } catch {}
+    bodies.delete(name)
+    send({ type: 'event', bot: name, event: { type: 'body_lost', note: why } })
+    setTimeout(() => { if (!bodies.has(name)) spawnBody(name, options) }, 5000)
+  }
+  bot.once('end', () => reembody('end'))
+  bot.once('kicked', () => reembody('kicked'))
+  bot.on('error', (err) => console.log(`[body] ${name} error:`, err.message))
   bot.on('respawn', () => {
     send({ type: 'event', bot: name, event: { type: 'respawned' } })
   })
@@ -449,12 +460,42 @@ async function runAction(body, id, action) {
           await bot.equip(held, 'hand')
           const pos = bot.entity.position
           const yaw = bot.entity.yaw
-          const fx = Math.round(pos.x - Math.sin(yaw) * 1.5)
-          const fz = Math.round(pos.z + Math.cos(yaw) * 1.5)
           const Vec3 = require('vec3').Vec3
-          const base = bot.blockAt(new Vec3(fx, Math.floor(pos.y) - 1, fz))
-          if (!base || base.name === 'air') throw new Error('no ground there to place on')
-          await bot.placeBlock(base, new Vec3(0, 1, 0))
+          const feetY = Math.floor(pos.y)
+          // scan candidate columns around the bot, preferring where it faces.
+          // for each column find the highest solid block whose top is free —
+          // that is a placeable surface. grass and plants do not count as solid,
+          // and a target spot occupied by grass counts as free (it is replaced).
+          const replaceable = (b) => !b || b.name === 'air' || b.boundingBox === 'empty'
+          const solid = (b) => b && b.boundingBox === 'block'
+          const fx = -Math.sin(yaw), fz = Math.cos(yaw)
+          const candidates = []
+          for (const dist of [1, 2]) {
+            candidates.push([Math.round(pos.x + fx * dist), Math.round(pos.z + fz * dist)]) // facing first
+          }
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              candidates.push([Math.round(pos.x) + dx, Math.round(pos.z) + dz])
+            }
+          }
+          let placed = false
+          for (const [cx, cz] of candidates) {
+            for (let y = feetY + 1; y >= feetY - 3; y--) {
+              const base = bot.blockAt(new Vec3(cx, y, cz))
+              const above = bot.blockAt(new Vec3(cx, y + 1, cz))
+              if (!solid(base)) continue
+              if (!replaceable(above)) continue
+              // do not bury ourselves: never place exactly where we stand
+              if (cx === Math.round(pos.x) && cz === Math.round(pos.z) && y + 1 >= feetY) continue
+              try {
+                await bot.placeBlock(base, new Vec3(0, 1, 0))
+                placed = true
+                break
+              } catch (_) { /* try the next candidate */ }
+            }
+            if (placed) break
+          }
+          if (!placed) throw new Error('no placeable surface within reach — move to flatter open ground')
         })(), 15000)
           .then(() => done(true, `placed ${blockName}`))
           .catch((err) => done(false, err.message))

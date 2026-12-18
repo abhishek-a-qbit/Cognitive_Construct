@@ -467,7 +467,7 @@ class Mind:
             "stream": self.stream_context(),
             "idle": False,
         }
-        bc = await self.workspace.broadcast(focus, context, think=False, history=self.history)
+        bc = await self.workspace.broadcast(focus, context, think=True, history=self.history)
 
         # Earned-intimacy guard: one corrective regeneration when speech
         # overreaches the bond. Rare by construction, so the cost is rare too.
@@ -478,7 +478,7 @@ class Mind:
                 "intimacy than this relationship has earned. Keep those feelings private "
                 "for now; speak with warmth, but at the closeness you actually have.)"
             )
-            retry = await self.workspace.broadcast(retry_focus, context, think=False, history=self.history)
+            retry = await self.workspace.broadcast(retry_focus, context, think=True, history=self.history)
             if retry.parse_ok and not intimacy_overreach(retry.say, self.closeness):
                 bc = retry
         self._apply_broadcast(bc, text)

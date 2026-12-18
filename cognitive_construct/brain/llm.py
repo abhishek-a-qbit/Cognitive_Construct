@@ -151,11 +151,60 @@ class OllamaChat:
         return resp.message.content or ""
 
 
+class FallbackChat:
+    """Gemini primary with automatic degradation to the local ollama brain.
+
+    The cloud is a choice, never a dependency: when quota or network fails,
+    the mind seamlessly continues on the local model — slower and simpler,
+    but alive. After a cooldown the cloud is retried, so recovery is
+    automatic too. Exposes .model like the others so workspace introspection
+    keeps working.
+    """
+
+    def __init__(self, primary: "GeminiChat", fallback_model: str = "qwen3:8b",
+                 host: str = "http://localhost:11434", cooldown_s: float = 1800.0):
+        self.primary = primary
+        self.model = primary.model
+        self.fallback = OllamaChat(fallback_model, host)
+        self.cooldown_s = cooldown_s
+        self._fell_back_at: float | None = None
+
+    def chat(self, messages: list[dict], temperature: float = 0.7,
+             num_predict: int = 600, json_mode: bool = True, **_) -> str:
+        import logging, time as _time
+        log = logging.getLogger("cognitive_construct.llm")
+        now = _time.time()
+        primary_ok = self._fell_back_at is None or (now - self._fell_back_at) > self.cooldown_s
+        if primary_ok:
+            try:
+                out = self.primary.chat(messages, temperature=temperature,
+                                        num_predict=num_predict, json_mode=json_mode)
+                if out:
+                    if self._fell_back_at is not None:
+                        log.warning("cloud backend recovered — returning to gemini")
+                    self._fell_back_at = None
+                    return out
+            except Exception as exc:
+                log.warning("gemini failed (%s) — degrading to local brain", type(exc).__name__)
+            self._fell_back_at = now
+            log.warning("mind now running on local fallback (qwen) — cloud retries in %.0f min",
+                        self.cooldown_s / 60)
+        try:
+            return self.fallback.chat(messages, temperature=temperature, num_predict=num_predict)
+        except Exception as exc:
+            log.error("local fallback also failed: %s", exc)
+            return ""
+
+
 def make_backend(model_override: str | None = None, host: str = "http://localhost:11434"):
     """Choose the workspace backend from env config. Returns (backend, kind)."""
     provider, model = env_config()
     if model_override:
         model = model_override
     if provider == "gemini":
-        return GeminiChat(model), "gemini"
+        primary = GeminiChat(model)
+        try:
+            return FallbackChat(primary, host=host), "gemini"
+        except Exception:
+            return primary, "gemini"
     return OllamaChat(model, host), "ollama"
