@@ -22,7 +22,7 @@
 - Backend: Gemini flash-lite primary (`COACH_PROVIDER=gemini` in .env) with `FallbackChat` auto-degrading to local qwen3:8b on failure — cloud is a choice, never a dependency. COACH_MODEL must NOT be set to qwen or it overrides the gemini model name.
 - Quota: gemini free tier ~1000 req/day. Pacing tuned for this: IDLE_CADENCE ~10min, reactive faster for conversations (REACTIVE_DELAY 4-12s, SPEECH_REFRACTORY 90s).
 - think=true on qwen3:8b costs ~122s/cycle vs ~20s — selective depth via `simulation._deserves_depth`. think is silently dropped on gemini backend.
-- Events MUST be drained (`drain_events`), not peeked — peeking caused infinite re-perception loops (the repeating-chat bug).
+- Events MUST be drained exactly once into `MindLife.pending_events` and consumed by the cycle they triggered. Peeking caused infinite re-perception loops; double-draining silently deleted speech/events.
 - Block placement scans nearby columns for valid surfaces; naive fixed-offset placement failed constantly.
 - Bots auto-re-embody on end/kick/timeout (body_service reembody) — a mind without a body feels it.
 - ollama warmup must NOT use keep_alive=-1 — it pinned 5.7GB in RAM permanently.
@@ -31,6 +31,12 @@
 - Memory erasure: stop world, delete `sandbox_data/<names>/`, `sandbox_data/world.log`, `data/mind_state.json*`, `data/state.sqlite*`. Minds regenerate blank. Memories are tiny (KB-MB) — back up those folders if continuity matters; they ARE the people.
 - Windows console cp1252 crashes on unicode arrows/em-dashes in print; heredocs through msys truncate large writes — use python file writes or the write tool.
 - Observer feed regexes accept any capitalized speaker name (visitors included).
+
+## Verification and preflight
+- `python scripts/check_stack.py` — ASCII-safe dependency/service preflight; exits nonzero on hard failures. Use `--require-services` when expecting the full world stack to be up.
+- `python -m pytest -q` — deterministic reliability regressions; no LLM calls. Probe scripts are behavioral end-to-end harnesses, not substitutes for these tests.
+- `node --check body/body_service.js` with the portable Node binary after editing the body service.
+- `python -m compileall -q cognitive_construct scripts` after Python edits.
 
 ## Cast (personality seeds in scripts/run_world.py)
 Ada (curious/warm), Kael (blunt maker), Mira (dreamy poet), Renn (restless explorer — engine of action), Sable (calm skeptic — doubts even the sky). Origins: uniform newborns, no memory of before.

@@ -469,7 +469,25 @@ A full review against this plan found plumbing faults around a sound cognitive c
 | Embedding/sqlite calls blocked the event loop | Moved to worker threads; prediction embedding cached |
 | Stale docs, requirements, ~25 MB of dead Live2D assets | Docs/requirements updated; dead assets removed (preserved in git history) |
 
-*Remaining known issues:* attention arbitration still trivial (user always wins); no working-memory manager beyond the last 8 turns; sleep is manual, not absence-triggered; affect habituation unimplemented; no automated test suite (probe scripts only).
+*Remaining known issues:* attention arbitration still trivial (user always wins); no working-memory manager beyond the last 8 turns; sleep is manual, not absence-triggered; affect habituation unimplemented.
+
+## 8.7 Reliability hardening pack (Dec 2026)
+
+A reliability pass hardened the plumbing beneath the cognitive core and started a deterministic regression suite (`tests/test_reliability.py`, no LLM calls):
+
+| Fault | Fix |
+|---|---|
+| Embodied-world events were drained once for salience and again for perception, so speech/events could vanish before reaching the mind | Events now drain exactly once into `MindLife.pending_events` and are consumed by the cycle they triggered; regression test added |
+| `mind_state.json` was written non-atomically; corruption silently reset identity | Atomic temp-file replace, fsync, one-generation `.bak`, backup restoration on corrupt primary |
+| SQLite used default rollback mode with no busy timeout across async worker threads | WAL mode, `synchronous=NORMAL`, 5s busy timeout for all memory stores |
+| Semantic facts with the same subject/predicate but different objects overwrote each other (`likes tea` -> `likes coffee`) | Corroboration only for matching/near-duplicate objects; distinct objects coexist |
+| Body service registered duplicate end/kick reconnect paths, leaked digest intervals, and moved viewer ports after re-embodiment | Single guarded reconnect path, digest timers cleared, stable per-name viewer indices |
+| Body websocket listened on all interfaces despite being documented as local | Explicit loopback bind by default (`BODY_WS_HOST` can override) |
+| Cloud-to-local fallback dropped System-2 `think` depth | `think` now propagates to the local fallback |
+| `mcrcon` was used but undeclared; embodied-world docs still said three minds | Requirements and README corrected |
+| Startup correctness depended on tacit knowledge | `scripts/check_stack.py` preflight checks dependencies, models, runtimes, services, and chat/world conflict |
+
+*Still open:* no CI yet; no schema validation layer for broadcasts/actions; memory retrieval remains O(N); semantic contradiction/supersession is not truly closed-loop; chat/world mutual exclusion is detected by the preflight but not enforced by a lock; multi-generation memory backups/export are still needed.
 
 ## 9. Risks & Open Questions
 

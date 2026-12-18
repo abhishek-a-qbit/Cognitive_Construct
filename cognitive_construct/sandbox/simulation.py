@@ -59,6 +59,10 @@ class MindLife:
         self.was_addressed = False
         self.injections: list[str] = []
         self.running_action: str | None = None
+        # Events are drained from the bridge exactly once, then held here until
+        # the cycle that actually consumes them. Draining directly into the
+        # salience check used to discard speech before it ever reached the mind.
+        self.pending_events: list[dict] = []
 
     def salience_pending(self, events: list[dict]) -> bool:
         return any(e.get("type") in SALIENT_EVENTS for e in events)
@@ -104,7 +108,9 @@ class Simulation:
         """Drain the body's reports into one narrated perception.
         Returns (text, interlocutor, events)."""
         mind = life.mind
-        events = self.bridge.drain_events(mind.name)
+        life.pending_events.extend(self.bridge.drain_events(mind.name))
+        events = list(life.pending_events)
+        life.pending_events.clear()
         digest = self.bridge.digest(mind.name) or {}
 
         lines: list[str] = []
@@ -163,8 +169,8 @@ class Simulation:
     async def _life_tick(self, life: MindLife) -> None:
         mind = life.mind
         now = time.time()
-        events = self.bridge.drain_events(mind.name)
-        salient = life.salience_pending(events) or bool(life.action_results)
+        life.pending_events.extend(self.bridge.drain_events(mind.name))
+        salient = life.salience_pending(life.pending_events) or bool(life.action_results)
 
         # sleeping bodies do not think — sleep is for consolidation, done separately
         if life.asleep:

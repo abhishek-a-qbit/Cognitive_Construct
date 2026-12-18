@@ -170,7 +170,7 @@ class FallbackChat:
         self._fell_back_at: float | None = None
 
     def chat(self, messages: list[dict], temperature: float = 0.7,
-             num_predict: int = 600, json_mode: bool = True, **_) -> str:
+             num_predict: int = 600, json_mode: bool = True, think: bool = False, **_) -> str:
         import logging, time as _time
         log = logging.getLogger("cognitive_construct.llm")
         now = _time.time()
@@ -190,7 +190,7 @@ class FallbackChat:
             log.warning("mind now running on local fallback (qwen) — cloud retries in %.0f min",
                         self.cooldown_s / 60)
         try:
-            return self.fallback.chat(messages, temperature=temperature, num_predict=num_predict)
+            return self.fallback.chat(messages, temperature=temperature, num_predict=num_predict, think=think)
         except Exception as exc:
             log.error("local fallback also failed: %s", exc)
             return ""

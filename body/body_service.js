@@ -24,13 +24,19 @@ const MC_HOST = process.env.MC_HOST || '127.0.0.1'
 const MC_PORT = parseInt(process.env.MC_PORT || '25565')
 const MC_VERSION = process.env.MC_VERSION || '1.21.4'
 const WS_PORT = parseInt(process.env.BODY_WS_PORT || '8765')
+const WS_HOST = process.env.BODY_WS_HOST || '127.0.0.1'
 const DIGEST_INTERVAL = 2500
 const VIEWER_BASE_PORT = process.env.VIEWER_BASE_PORT ? parseInt(process.env.VIEWER_BASE_PORT) : 3001
 
-const wss = new WebSocketServer({ port: WS_PORT })
+const wss = new WebSocketServer({ host: WS_HOST, port: WS_PORT })
 const souls = new Set()  // python-side connections
 const bodies = new Map() // name -> body record
-let spawnCounter = 0
+const viewerIndexes = new Map() // name -> stable viewer index across re-embodiments
+
+function viewerIndexFor(name) {
+  if (!viewerIndexes.has(name)) viewerIndexes.set(name, viewerIndexes.size)
+  return viewerIndexes.get(name)
+}
 
 function send(msg) {
   const s = JSON.stringify(msg)
@@ -83,13 +89,15 @@ function spawnBody(name, options) {
   bot.loadPlugin(pvpPlugin)
 
   const body = {
-    viewerIndex: spawnCounter++,
+    viewerIndex: viewerIndexFor(name),
     name,
     bot,
     mcData: null,
     movements: null,
     currentAction: null,   // {id, type, action}
     spawned: false,
+    digestTimer: null,
+    reembodying: false,
   }
   bodies.set(name, body)
 
@@ -127,15 +135,22 @@ function spawnBody(name, options) {
     setTimeout(() => { try { bot.respawn() } catch {} }, 2000)
   })
   const reembody = (why) => {
-    if (!bodies.has(name)) return
+    if (body.reembodying || bodies.get(name) !== body) return
+    body.reembodying = true
     console.log(`[body] ${name} lost its body (${why}) — re-embodying in 5s`)
+    stopDigest(body)
+    body.spawned = false
     try { bot.quit() } catch {}
     bodies.delete(name)
-    send({ type: 'event', bot: name, event: { type: 'body_lost', note: why } })
+    send({ type: 'event', bot: name, event: { type: 'disconnected', note: why } })
     setTimeout(() => { if (!bodies.has(name)) spawnBody(name, options) }, 5000)
   }
   bot.once('end', () => reembody('end'))
-  bot.once('kicked', () => reembody('kicked'))
+  bot.once('kicked', (reason) => {
+    console.log(`[body] ${name} kicked:`, reason)
+    send({ type: 'event', bot: name, event: { type: 'kicked', reason: String(reason).slice(0, 200) } })
+    reembody('kicked')
+  })
   bot.on('error', (err) => console.log(`[body] ${name} error:`, err.message))
   bot.on('respawn', () => {
     send({ type: 'event', bot: name, event: { type: 'respawned' } })
@@ -151,25 +166,20 @@ function spawnBody(name, options) {
   bot.on('wake', () => {
     send({ type: 'event', bot: name, event: { type: 'woke' } })
   })
-  bot.on('kicked', (reason) => {
-    console.log(`[body] ${name} kicked:`, reason)
-    send({ type: 'event', bot: name, event: { type: 'kicked', reason: String(reason).slice(0, 200) } })
-  })
-  bot.on('error', (err) => {
-    console.log(`[body] ${name} error:`, err.message)
-  })
-  bot.on('end', () => {
-    console.log(`[body] ${name} disconnected — reconnecting in 10s`)
-    send({ type: 'event', bot: name, event: { type: 'disconnected' } })
-    bodies.delete(name)
-    setTimeout(() => { if (!bodies.has(name)) spawnBody(name, options) }, 10000)
-  })
 }
 
 // ---------------------------------------------------------------- perception
 
+function stopDigest(body) {
+  if (body.digestTimer) {
+    clearInterval(body.digestTimer)
+    body.digestTimer = null
+  }
+}
+
 function startDigest(body) {
-  setInterval(() => {
+  stopDigest(body)
+  body.digestTimer = setInterval(() => {
     if (!body.spawned) return
     try {
       send({ type: 'digest', bot: body.name, data: digest(body) })
@@ -536,4 +546,4 @@ async function runAction(body, id, action) {
   }
 }
 
-console.log(`[body] body service listening on ws://127.0.0.1:${WS_PORT}, minecraft at ${MC_HOST}:${MC_PORT} (${MC_VERSION})`)
+console.log(`[body] body service listening on ws://${WS_HOST}:${WS_PORT}, minecraft at ${MC_HOST}:${MC_PORT} (${MC_VERSION})`)

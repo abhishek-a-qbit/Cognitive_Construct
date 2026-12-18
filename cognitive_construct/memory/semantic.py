@@ -51,7 +51,11 @@ class Fact:
 
 class SemanticMemory:
     def __init__(self, db_path: str | Path):
-        self.conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=5.0)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
 
@@ -65,7 +69,7 @@ class SemanticMemory:
         source_episodes: list[str] | None = None,
     ) -> Fact:
         """Add a fact — or merge with a near-duplicate if one exists."""
-        existing = self._find_duplicate(subject, predicate, embedding)
+        existing = self._find_duplicate(subject, predicate, obj, embedding)
         now = time.time()
         if existing is not None:
             # Corroboration strengthens belief
@@ -98,17 +102,22 @@ class SemanticMemory:
             self.conn.commit()
 
     def _find_duplicate(
-        self, subject: str, predicate: str, embedding: np.ndarray | None
+        self, subject: str, predicate: str, obj: str, embedding: np.ndarray | None
     ) -> Fact | None:
         rows = self.conn.execute(
             "SELECT * FROM facts WHERE subject=? AND predicate=?", (subject, predicate)
         ).fetchall()
-        if rows:
-            return self._row_to_fact(rows[0])
+        # Only the same object counts as corroboration. "user likes tea" and
+        # "user likes coffee" are distinct facts, not newer versions of one
+        # another; treating them as duplicates silently rewrote knowledge.
+        want_obj = "" if obj is None else str(obj).strip().lower()
+        candidates = [self._row_to_fact(row) for row in rows]
+        for f in candidates:
+            if f.object.strip().lower() == want_obj:
+                return f
         if embedding is not None:
-            for row in self.conn.execute("SELECT * FROM facts").fetchall():
-                f = self._row_to_fact(row)
-                if f.embedding is not None and f.subject == subject:
+            for f in candidates:
+                if f.embedding is not None:
                     denom = np.linalg.norm(embedding) * np.linalg.norm(f.embedding)
                     if denom and float(np.dot(embedding, f.embedding) / denom) > 0.9:
                         return f

@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import os
 import random
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -25,6 +28,8 @@ from ..memory.episodic import EpisodicMemory
 from ..memory.semantic import SemanticMemory
 from ..memory.procedural import ProceduralMemory
 from .workspace import Workspace, Broadcast
+
+log = logging.getLogger("cognitive_construct.mind")
 
 
 def describe_traits(traits: dict[str, float]) -> str:
@@ -65,6 +70,27 @@ IDLE_COOLDOWN_CLOUD = (150.0, 420.0)
 # genuinely good exchanges. A design decision, deliberately slow — raise it
 # for a faster-warming character.
 CLOSENESS_RATE = 0.01
+
+
+def write_json_atomic(path: Path, data: dict) -> None:
+    """Durably replace a small JSON state file, keeping one previous backup.
+
+    mind_state.json is part of the person. A crash halfway through write_text()
+    must not be able to truncate that identity away.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    if path.exists():
+        try:
+            shutil.copy2(path, path.with_name(path.name + ".bak"))
+        except OSError:
+            pass
+    os.replace(tmp, path)
+
 
 # Rumination breaker: a stem recurring in this many of the last few thoughts
 # is a "worn theme" — the mind is told it is tired of it, and idle wandering
@@ -215,10 +241,21 @@ class Mind:
 
     def _load_state(self) -> None:
         path = self._state_path()
-        if not path.exists():
+        backup = path.with_name(path.name + ".bak")
+        data = None
+        for candidate in (path, backup):
+            if not candidate.exists():
+                continue
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                if candidate != path:
+                    log.warning("primary mind state was unreadable; restored from backup %s", candidate)
+                break
+            except Exception as exc:
+                log.warning("mind state %s is unreadable (%s)", candidate, type(exc).__name__)
+        if data is None:
             return
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
             self.affect = AffectState.from_dict(data.get("affect", {}))
             self.drives = DriveState.from_dict(data.get("drives", {}))
             self.traits.update(data.get("traits", {}))
@@ -232,7 +269,7 @@ class Mind:
             self.closeness = data.get("closeness", 0.0)
             self.thought_stream = data.get("thought_stream", [])[-6:]
         except Exception:
-            pass  # corrupted state is not fatal — a mind can start fresh
+            log.exception("mind state was valid JSON but structurally unusable; starting fresh")
 
     def save_state(self) -> None:
         data = {
@@ -250,7 +287,7 @@ class Mind:
             "closeness": self.closeness,
             "thought_stream": self.thought_stream[-6:],
         }
-        self._state_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+        write_json_atomic(self._state_path(), data)
 
     # ---------- cognition ----------
 

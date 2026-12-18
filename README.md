@@ -45,17 +45,27 @@ https://github.com/DanielSWolf/rhubarb-lip-sync/releases and extract into `vendo
 
 ## The embodied world (experimental)
 
-Three minds — Ada, Kael, Mira — living continuously in a Minecraft world, with
-full cognitive architecture each. Ada shares her memory with the chat mind:
-one self, two lives.
+Five minds — Ada, Kael, Mira, Renn, Sable — living continuously in a Minecraft
+world, with full cognitive architecture each. Ada shares her memory with the
+chat mind: one self, two lives. **Do not run the chat server and the world at
+the same time**; they both write `data/mind_state.json`.
 
 Setup (one time):
 1. Java 21+ and Node 22 required.
 2. `mc_server/`: download a vanilla 1.21.4 server.jar, accept eula, set
    `online-mode=false` + rcon (see scripts/run_world.py for the password it expects).
 3. `body/`: `npm install` then `node body_service.js` — the sensory/motor bridge.
-4. Start the minecraft server, then: `python scripts/run_world.py`
+4. Start the minecraft server and body service, then: `python scripts/run_world.py`
+5. Optional: `python scripts/observer_server.py` for the observer console at
+   http://127.0.0.1:8767.
 
-Watch: browser views at http://127.0.0.1:3001-3003 (one per mind); full narrated
-feed with inner thoughts in `sandbox_data/world.log`.
+Watch: raw browser views at http://127.0.0.1:3001-3005 (one per mind); full
+narrated feed with inner thoughts in `sandbox_data/world.log`.
 Talk to them while the world runs: `python scripts/whisper.py`
+
+Operational checks:
+
+```bash
+python scripts/check_stack.py   # validate runtime dependencies and ports
+python -m pytest -q             # deterministic reliability regressions
+```

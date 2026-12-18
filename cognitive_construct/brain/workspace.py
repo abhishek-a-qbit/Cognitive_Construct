@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -190,15 +191,87 @@ def _default_broadcast(raw: str) -> Broadcast:
     )
 
 
+def _num(value, default: float = 0.0, lo: float | None = None, hi: float | None = None) -> float:
+    """Best-effort numeric coercion for untrusted model output."""
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return default
+    if math.isnan(x) or math.isinf(x):
+        return default
+    if lo is not None:
+        x = max(lo, x)
+    if hi is not None:
+        x = min(hi, x)
+    return x
+
+
+def _dict(value) -> dict:
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _text(value, limit: int = 1000) -> str:
+    return str(value or "")[:limit]
+
+
+def _bool(value) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "yes", "1"}
+    return bool(value)
+
+
 def _coerce_broadcast(data: dict, raw: str, latency: float) -> Broadcast:
+    """Normalize the model's JSON into values the rest of the mind can trust.
+
+    JSON validity is not schema validity: small models sometimes emit strings
+    like "high" where a number belongs, or omit whole sections. Coercion here
+    keeps one malformed broadcast from crashing cognition or poisoning state.
+    """
+    ea = _dict(data.get("emotion_appraisal"))
+    emotion_appraisal = {
+        "goal_congruence": _num(ea.get("goal_congruence"), 0.0, -1.0, 1.0),
+        "expectedness": _num(ea.get("expectedness"), 0.5, 0.0, 1.0),
+        "emotion": _text(ea.get("emotion"), 60) or "neutral",
+        "intensity": _num(ea.get("intensity"), 0.0, 0.0, 1.0),
+    }
+
+    mw = _dict(data.get("memory_write"))
+    memory_write = {
+        "should_encode": _bool(mw.get("should_encode")),
+        "gist": _text(mw.get("gist"), 500),
+        "importance": _num(mw.get("importance"), 0.0, 0.0, 1.0),
+    }
+
+    pu = _dict(data.get("prediction_update"))
+    prediction_update = {
+        "expect_next": _text(pu.get("expect_next"), 500),
+        "user_state_hypothesis": _text(pu.get("user_state_hypothesis"), 500),
+    }
+
+    drive_effects = {}
+    for name, value in _dict(data.get("drive_effects")).items():
+        if isinstance(name, str):
+            drive_effects[name] = _num(value, 0.0, -1.0, 1.0)
+
+    ex = _dict(data.get("expression"))
+    expression = {
+        "valence": _num(ex.get("valence"), 0.0, -1.0, 1.0),
+        "arousal": _num(ex.get("arousal"), 0.3, 0.0, 1.0),
+        "display": _text(ex.get("display"), 60) or "neutral",
+    }
+
+    say = data.get("say")
+    if say is not None:
+        say = _text(say, 1200).strip() or None
+
     return Broadcast(
-        say=data.get("say"),
-        inner_thought=str(data.get("inner_thought", "")),
-        emotion_appraisal=data.get("emotion_appraisal", {}),
-        memory_write=data.get("memory_write", {}),
-        prediction_update=data.get("prediction_update", {}),
-        drive_effects=data.get("drive_effects", {}),
-        expression=data.get("expression", {}),
+        say=say,
+        inner_thought=_text(data.get("inner_thought"), 1000),
+        emotion_appraisal=emotion_appraisal,
+        memory_write=memory_write,
+        prediction_update=prediction_update,
+        drive_effects=drive_effects,
+        expression=expression,
         whiteboard=data.get("whiteboard") if isinstance(data.get("whiteboard"), list) else None,
         action=data.get("action") if isinstance(data.get("action"), dict) else None,
         raw=raw,

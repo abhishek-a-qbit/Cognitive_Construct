@@ -16,7 +16,7 @@ import json
 import time
 from pathlib import Path
 
-from ..brain.cycle import Mind, intimacy_overreach
+from ..brain.cycle import Mind, intimacy_overreach, write_json_atomic
 from ..brain.workspace import Broadcast
 
 
@@ -198,7 +198,7 @@ class SandboxMind(Mind):
             "thought_stream": self.thought_stream[-6:],
             "bonds": self.bonds,
         }
-        self._state_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+        write_json_atomic(self._state_path(), data)
 
     # ---------- identity ----------
 

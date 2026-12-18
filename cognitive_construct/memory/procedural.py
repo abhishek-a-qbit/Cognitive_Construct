@@ -43,7 +43,11 @@ class Routine:
 
 class ProceduralMemory:
     def __init__(self, db_path: str | Path):
-        self.conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=5.0)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
 
