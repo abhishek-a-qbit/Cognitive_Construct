@@ -30,6 +30,7 @@
 - Mind-link injections are not merely perception text: they must also count as attention/interruption. Losing that salience makes sky-voice input wait for idle cognition.
 - Drives must not decay while the mind process is offline; loading state resets the drive clock. Otherwise minds awaken artificially exhausted after real-world downtime.
 - Block placement scans nearby columns for valid surfaces; naive fixed-offset placement failed constantly.
+- Sleep actions must treat `bot.findBlock()` as a Block object, not a position, and re-fetch the bed before `bot.sleep()`; passing the wrong object produced null-name failures even when beds existed.
 - Bots auto-re-embody on end/kick/timeout (body_service reembody) — a mind without a body feels it.
 - ollama warmup must NOT use keep_alive=-1 — it pinned 5.7GB in RAM permanently.
 - Villagers narrated as "simple folk — cannot speak or listen" (minds otherwise expect conversation).

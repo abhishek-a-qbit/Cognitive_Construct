@@ -446,16 +446,21 @@ async function runAction(body, id, action) {
       }
 
       case 'sleep': {
-        const bedPos = bot.findBlock({
+        const bedBlock = bot.findBlock({
           matching: (b) => b && b.name && b.name.endsWith('_bed'),
           maxDistance: 24,
         })
-        if (!bedPos) return done(false, 'no bed nearby')
+        if (!bedBlock) return done(false, 'no bed nearby')
+        const bedPos = bedBlock.position
         withTimeout((async () => {
           if (bot.entity.position.distanceTo(bedPos) > 3) {
             await bot.pathfinder.goto(new goals.GoalNear(bedPos.x, bedPos.y, bedPos.z, 2))
           }
-          await bot.sleep(bot.blockAt(bedPos))
+          const freshBed = bot.blockAt(bedPos)
+          if (!freshBed || !freshBed.name || !freshBed.name.endsWith('_bed')) {
+            throw new Error('bed is no longer there')
+          }
+          await bot.sleep(freshBed)
         })(), 30000)
           .then(() => done(true, 'fell asleep'))
           .catch((err) => done(false, err.message))
