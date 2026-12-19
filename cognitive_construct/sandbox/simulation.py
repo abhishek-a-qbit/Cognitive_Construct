@@ -517,6 +517,8 @@ class Simulation:
                     if life and message:
                         life.injections.append(message)
                         self.observe(f"(mind-link → {mind_name}: {message})")
+            except (ConnectionResetError, BrokenPipeError):
+                pass
             finally:
                 if writer in self._whisper_clients:
                     self._whisper_clients.remove(writer)

@@ -17,12 +17,12 @@ from cognitive_construct.brain.attention import assess_events
 from cognitive_construct.brain.cycle import Mind, write_json_atomic
 from cognitive_construct.brain.intentions import IntentionManager
 from cognitive_construct.brain.llm import FallbackChat
-from cognitive_construct.brain.workspace import Broadcast, _coerce_broadcast, _extract_json
+from cognitive_construct.brain.workspace import Broadcast, Workspace, _coerce_broadcast, _extract_json
 from cognitive_construct.memory.episodic import EpisodicMemory
 from cognitive_construct.memory.procedural import ProceduralMemory
 from cognitive_construct.memory.semantic import SemanticMemory
 import cognitive_construct.sandbox.simulation as sim_mod
-from cognitive_construct.sandbox.mind import SandboxMind
+from cognitive_construct.sandbox.mind import SandboxMind, SANDBOX_SYSTEM
 from cognitive_construct.sandbox.simulation import Simulation
 
 
@@ -549,6 +549,34 @@ async def test_sandbox_experience_applies_intention_update(tmp_path, monkeypatch
     assert mind.intentions.active.step == "find an oak tree"
     assert mind.last_intention_transition == "adopted"
     assert mind.workspace.seen_context["intention"].startswith("none")
+
+
+@pytest.mark.asyncio
+async def test_workspace_formats_sandbox_intention_prompt(monkeypatch):
+    monkeypatch.setenv("COACH_PROVIDER", "ollama")
+    workspace = Workspace()
+    seen = {}
+
+    def fake_chat(messages, temperature=0.7, num_predict=600, think=False, json_mode=False, keep_alive=None):
+        seen["system"] = messages[0]["content"]
+        return '{"say": null, "inner_thought": "test"}'
+
+    workspace.chat = fake_chat
+    bc = await workspace.broadcast("You stand in the forest.", {
+        "system_template": SANDBOX_SYSTEM,
+        "name": "Ada",
+        "personality": "curious",
+        "relationship": "Kael is nearby",
+        "affect": "mood: calm",
+        "drives": "drives satisfied",
+        "memories": "",
+        "stream": "",
+        "idle": True,
+        "intention": 'active intention: "finish the shelter"',
+    })
+
+    assert bc.parse_ok is True
+    assert 'Current intention: active intention: "finish the shelter"' in seen["system"]
 
 
 def test_chat_save_preserves_sandbox_only_state_fields(tmp_path, monkeypatch):

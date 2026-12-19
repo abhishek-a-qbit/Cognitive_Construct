@@ -343,6 +343,7 @@ class Workspace:
             drives=context.get("drives", "drives satisfied"),
             memories=context.get("memories", ""),
             stream=context.get("stream", ""),
+            intention=context.get("intention", "none"),
             stream_guidance=STREAM_GUIDANCE_IDLE if context.get("idle") else STREAM_GUIDANCE_TALK,
         )
         if context.get("idle"):
