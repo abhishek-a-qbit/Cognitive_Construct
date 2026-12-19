@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from ..brain.cycle import Mind, intimacy_overreach, write_json_atomic
+from ..brain.intentions import IntentionManager
 from ..brain.workspace import Broadcast
 
 
@@ -59,6 +60,7 @@ Your current state:
 - {drives}
 - Personality: {personality}
 - {relationship}
+- Current intention: {intention}
 
 {memories}
 
@@ -103,10 +105,32 @@ Respond ONLY with a JSON object in exactly this shape (no markdown, no commentar
     "expect_next": "what you expect will happen next",
     "user_state_hypothesis": "your current best guess about how the others feel about you"
   }},
+  "intention_update": {{
+    "type": "continue",
+    "goal": "the one durable intention you are committed to, when adopting",
+    "step": "the next concrete step, when continuing or adopting",
+    "reason": "why this matters to you",
+    "priority": null
+  }},
   "drive_effects": {{"social": 0.0, "curiosity": 0.0, "competence": 0.0}},
   "expression": {{"valence": 0.0, "arousal": 0.3, "display": "neutral"}},
   "action": {{"type": "none"}}
 }}
+
+INTENTIONS — executive continuity:
+- intention_update.type must be one of: adopt, continue, complete, abandon, none.
+- Set priority to a number from 0 to 1 only when adopting an intention or consciously
+  reprioritizing it. Otherwise leave it null.
+- You may hold ONE active intention at a time. It persists outside this moment
+  and will return to you on later cycles until completed, abandoned, or replaced
+  by something clearly more important.
+- Use "continue" most cycles when an intention is active. Do not casually adopt
+  a new goal every time your mood shifts.
+- Choose a concrete next step. Actions should usually serve the current step.
+- Use "complete" only when the world or action results give evidence the goal is
+  actually achieved. Use "abandon" when you consciously decide it is no longer
+  worth pursuing.
+- If repeated attempts fail, adapt the step instead of blindly repeating it.
 
 ACTIONS — choose at most ONE per cycle (type + parameters):
   {{"type": "none"}}                                          — no physical action; just think/speak
@@ -169,17 +193,29 @@ class SandboxMind(Mind):
         self.origin_story = origin_story
         self.others = list(others or [])
         self.bonds: dict[str, float] = {}  # per-person closeness
+        self.intentions = IntentionManager()
+        self.last_intention_transition = "none"
         self._chat_closeness = self.closeness  # bond from before the world — frozen here, never overwritten
         self._load_sandbox_state()
 
     # ---------- persistence ----------
 
     def _load_sandbox_state(self) -> None:
-        try:
-            data = json.loads(self._state_path().read_text(encoding="utf-8"))
-            self.bonds = data.get("bonds", {})
-        except Exception:
-            pass
+        path = self._state_path()
+        backup = path.with_name(path.name + ".bak")
+        data = None
+        for candidate in (path, backup):
+            if not candidate.exists():
+                continue
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                break
+            except Exception:
+                continue
+        if not isinstance(data, dict):
+            return
+        self.bonds = data.get("bonds", {})
+        self.intentions = IntentionManager.from_dict(data.get("intentions", {}))
 
     def save_state(self) -> None:
         data = {
@@ -197,6 +233,7 @@ class SandboxMind(Mind):
             "closeness": self._chat_closeness,
             "thought_stream": self.thought_stream[-6:],
             "bonds": self.bonds,
+            "intentions": self.intentions.to_dict(),
         }
         write_json_atomic(self._state_path(), data)
 
@@ -225,7 +262,8 @@ class SandboxMind(Mind):
         if not self.others:
             return "You are alone in this world as far as you know."
         parts = ["The people of this world and your bonds with them:"]
-        for other in self.others:
+        known_people = list(dict.fromkeys([*self.others, *self.bonds.keys()]))
+        for other in known_people:
             bond = self.bonds.get(other, 0.0)
             stage = (
                 "a stranger" if bond < 0.05 else
@@ -272,6 +310,7 @@ class SandboxMind(Mind):
             "memories": memories,
             "stream": self.stream_context(),
             "idle": idle,
+            "intention": self.intentions.describe(),
             "system_template": SANDBOX_SYSTEM,
         }
         bc = await self.workspace.broadcast(perception, context, think=think, history=self.history)
@@ -288,6 +327,7 @@ class SandboxMind(Mind):
             if retry.parse_ok and not intimacy_overreach(retry.say, self.closeness):
                 bc = retry
 
+        self.last_intention_transition = self.intentions.apply_update(bc.intention_update)
         self._apply_sandbox_broadcast(bc, interlocutor)
 
         # episodic encoding — gated, same as chat cognition

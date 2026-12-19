@@ -20,6 +20,8 @@ import time
 from .bridge import BodyBridge
 from .narrator import narrate_event, narrate_action_result, describe_surroundings, describe_time
 from .mind import SandboxMind
+from ..affect.drives import DRIVE_DESCRIPTIONS
+from ..brain.attention import assess_events
 from ..brain.sleep import consolidate
 
 log = logging.getLogger("construct.sim")
@@ -33,7 +35,7 @@ MIN_CYCLE_GAP = 45.0          # hard floor: a mind cannot cycle faster than this
 SPEECH_REFRACTORY = 90.0     # after speaking, a pause — shorter when directly addressed
 REACTIVE_DELAY = (4.0, 12.0)   # a beat of thought before responding — snappy enough to talk
 IDLE_CADENCE = (540.0, 660.0)   # baseline inner life: one private thought roughly every 10 minutes
-SALIENT_EVENTS = {"chat", "whisper", "hurt", "death", "respawned", "weather", "woke", "examine_result"}
+INTENTION_CADENCE = (420.0, 600.0)  # unresolved intentions reuse most of the idle cognition budget
 
 # conversation anti-loop: after this many consecutive exchanges with the same
 # person, the mind is nudged toward a natural pause
@@ -48,6 +50,7 @@ class MindLife:
         self.sim = sim
         self.last_cycle = 0.0
         self.next_idle_at = time.time() + random.uniform(*IDLE_CADENCE)
+        self.next_intention_at = time.time() + random.uniform(*INTENTION_CADENCE)
         self.pending_results: list[tuple[int, dict]] = []   # (cmd id, action) awaiting results
         self.action_results: list[dict] = []
         self.exchanges: dict[str, int] = {}   # consecutive exchange count per person
@@ -64,18 +67,23 @@ class MindLife:
         # salience check used to discard speech before it ever reached the mind.
         self.pending_events: list[dict] = []
 
-    def salience_pending(self, events: list[dict]) -> bool:
-        return any(e.get("type") in SALIENT_EVENTS for e in events)
-
-
 class Simulation:
-    def __init__(self, bridge: BodyBridge, minds: dict[str, SandboxMind], observer=None):
+    def __init__(self, bridge: BodyBridge, minds: dict[str, SandboxMind], observer=None, metrics=None):
         self.bridge = bridge
         self.minds = minds
         self.lives: dict[str, MindLife] = {n: MindLife(m, self) for n, m in minds.items()}
         self.observer = observer or (lambda line: print(line))
+        self.metrics = metrics
         self.running = False
         self.started_at = time.time()
+
+    def metric(self, kind: str, **fields) -> None:
+        if not self.metrics:
+            return
+        try:
+            self.metrics(kind, **fields)
+        except Exception:
+            pass
 
     def observe(self, line: str) -> None:
         try:
@@ -108,7 +116,10 @@ class Simulation:
         """Drain the body's reports into one narrated perception.
         Returns (text, interlocutor, events)."""
         mind = life.mind
-        life.pending_events.extend(self.bridge.drain_events(mind.name))
+        drained = self.bridge.drain_events(mind.name)
+        for ev in drained:
+            ev.setdefault("_received_at", time.time())
+        life.pending_events.extend(drained)
         events = list(life.pending_events)
         life.pending_events.clear()
         digest = self.bridge.digest(mind.name) or {}
@@ -120,10 +131,13 @@ class Simulation:
         for ev in events:
             text = narrate_event(ev, mind.name)
             if text:
+                age = time.time() - float(ev.get("_received_at", time.time()))
+                if age > 90.0:
+                    text = f"(a little earlier) {text}"
                 lines.append(text)
             if ev.get("type") in ("chat", "whisper"):
                 speaker = ev.get("from")
-                if speaker and speaker in self.minds:
+                if speaker and speaker != mind.name:
                     interlocutor = speaker
                 if mind.name.lower() in str(ev.get("text", "")).lower():
                     life.was_addressed = True
@@ -169,8 +183,20 @@ class Simulation:
     async def _life_tick(self, life: MindLife) -> None:
         mind = life.mind
         now = time.time()
-        life.pending_events.extend(self.bridge.drain_events(mind.name))
-        salient = life.salience_pending(life.pending_events) or bool(life.action_results)
+        drained = self.bridge.drain_events(mind.name)
+        for ev in drained:
+            ev.setdefault("_received_at", now)
+        life.pending_events.extend(drained)
+        intentions = getattr(mind, "intentions", None)
+        intention_active = bool(intentions and intentions.active)
+        attention = assess_events(
+            life.pending_events,
+            mind.name,
+            bonds=getattr(mind, "bonds", {}),
+            intention_active=intention_active,
+            conversation_partner=life.last_speaker,
+        )
+        salient = attention.interrupting or bool(life.action_results)
 
         # sleeping bodies do not think — sleep is for consolidation, done separately
         if life.asleep:
@@ -180,8 +206,15 @@ class Simulation:
         gap = now - life.last_cycle
         due_reactive = salient and gap >= MIN_CYCLE_GAP
         due_idle = now >= life.next_idle_at and gap >= MIN_CYCLE_GAP
+        intention_pressure = intentions.pressure() if intentions else 0.0
+        due_intention = (
+            intention_active
+            and intention_pressure >= 0.35
+            and now >= life.next_intention_at
+            and gap >= MIN_CYCLE_GAP
+        )
 
-        if not (due_reactive or due_idle):
+        if not (due_reactive or due_idle or due_intention):
             wait = min(
                 max(0.5, MIN_CYCLE_GAP - gap),
                 3.0,
@@ -197,6 +230,24 @@ class Simulation:
         if not perception.strip():
             life.next_idle_at = time.time() + random.uniform(*IDLE_CADENCE)
             return
+
+        if not salient and (due_idle or due_intention):
+            try:
+                pressure = mind.drives.strongest_pressure()
+            except Exception:
+                pressure = None
+            if pressure:
+                drive_name, level = pressure
+                perception = (
+                    f"(inner drive pressure) Your {drive_name} drive is deprived — "
+                    f"{DRIVE_DESCRIPTIONS[drive_name]} (pressure {level:.2f}).\n"
+                    + perception
+                )
+
+        if due_intention and not salient and intentions:
+            note = intentions.executive_note()
+            if note:
+                perception = note + "\n" + perception
 
         # anti-loop: long back-and-forths reach natural pauses
         if interlocutor and interlocutor == life.last_speaker:
@@ -214,11 +265,26 @@ class Simulation:
 
         idle = not salient
         think = self._deserves_depth(life, perception)
-        was_addr = life.was_addressed
         life.last_cycle = time.time()
         life.next_idle_at = time.time() + random.uniform(*IDLE_CADENCE)
+        life.next_intention_at = time.time() + random.uniform(*INTENTION_CADENCE)
 
         bc = await mind.experience(perception, interlocutor=interlocutor, idle=idle, think=think)
+        self.metric(
+            "cycle",
+            mind=mind.name,
+            idle=idle,
+            think=think,
+            parse_ok=bc.parse_ok,
+            latency=round(bc.latency, 3),
+            attention_score=round(attention.score, 3),
+            attention_threshold=attention.threshold,
+            attention_winner=attention.winner,
+            intention_pressure=round(intention_pressure, 3),
+            intention=(intentions.active.goal if intentions and intentions.active else None),
+            intention_transition=getattr(mind, "last_intention_transition", None),
+            action=(bc.action or {}).get("type") if isinstance(bc.action, dict) else None,
+        )
         await self.enact(life, bc)
         life.was_addressed = False
 
@@ -236,6 +302,10 @@ class Simulation:
                       "wonder", "purpose", "created us", "made us"]
         low = perception.lower()
         if any(w in low for w in deep_words):
+            return True
+        # repeated failure is evidence the current strategy needs deliberation
+        intentions = getattr(mind, "intentions", None)
+        if intentions and intentions.active and intentions.active.failures >= 2:
             return True
         # intense emotion: moments that shape identity deserve deliberation
         dominant = mind.affect.dominant_emotion()
@@ -269,7 +339,17 @@ class Simulation:
             if desc == life.running_action and atype in ("follow", "goto", "wander"):
                 return  # already doing exactly this — re-issuing just interrupts the body
             life.running_action = desc
+            intentions = getattr(mind, "intentions", None)
+            if intentions:
+                intentions.note_action(action)
             self.observe(f"  [{mind.name} acts: {atype} {self._action_brief(action)}]")
+            self.metric(
+                "action",
+                mind=mind.name,
+                action=atype,
+                detail=self._action_brief(action),
+                intention=(intentions.active.goal if intentions and intentions.active else None),
+            )
             cmd_id = await self.bridge.command(mind.name, action)
             life.pending_results.append((cmd_id, action))
             asyncio.create_task(self._collect_result(life, cmd_id, action))
@@ -293,6 +373,49 @@ class Simulation:
             return
         life.running_action = None
         result["action"] = action.get("type")
+
+        mind = life.mind
+        ok = bool(result.get("ok"))
+        intentions = getattr(mind, "intentions", None)
+        if intentions:
+            intentions.note_result(result)
+
+        # Bodily consequence is evidence independent of the workspace's later
+        # interpretation: success feeds competence, failure erodes it a little.
+        try:
+            mind.drives.feed({"competence": 0.12 if ok else -0.10})
+        except Exception:
+            pass
+
+        # Close the procedural loop when the attempted action resembles a
+        # learned routine trigger. Embedding is local and failure is nonfatal.
+        routine_id = None
+        try:
+            outcome_text = (
+                f"{action.get('type', 'act')} {self._action_brief(action)} — "
+                f"{'succeeded' if ok else 'failed'}: {result.get('detail', '')}"
+            )
+            outcome_emb = await asyncio.to_thread(mind.workspace.embed, outcome_text)
+            routine = mind.procedural.reinforce_relevant(outcome_emb, ok)
+            routine_id = routine.id if routine else None
+        except Exception:
+            pass
+
+        try:
+            mind.save_state()
+        except Exception:
+            pass
+
+        self.metric(
+            "action_result",
+            mind=mind.name,
+            action=action.get("type"),
+            ok=ok,
+            detail=str(result.get("detail", ""))[:300],
+            routine_id=routine_id,
+            intention=(intentions.active.goal if intentions and intentions.active else None),
+        )
+
         # sleep success is a state change, not just a result
         if action.get("type") == "sleep" and result.get("ok"):
             life.asleep = True
@@ -407,8 +530,9 @@ class Simulation:
         self.running = True
         await self.start_whisper_server()
         asyncio.create_task(self.tail_server_chat())
-        await self.awaken()
-        self.observe("— the world hums; three minds are present —")
+        if not all(name in self.bridge.digests for name in self.minds):
+            await self.awaken()
+        self.observe(f"— the world hums; {len(self.minds)} minds are present —")
         tasks = [asyncio.create_task(self.life_loop(name)) for name in self.minds]
         try:
             await asyncio.gather(*tasks)

@@ -60,12 +60,14 @@ Setup (one time):
    http://127.0.0.1:8767.
 
 Watch: raw browser views at http://127.0.0.1:3001-3005 (one per mind); full
-narrated feed with inner thoughts in `sandbox_data/world.log`.
+narrated feed with inner thoughts in `sandbox_data/world.log`. Structured
+behavioral measurements are written to `sandbox_data/metrics.jsonl`.
 Talk to them while the world runs: `python scripts/whisper.py`
 
 Operational checks:
 
 ```bash
-python scripts/check_stack.py   # validate runtime dependencies and ports
-python -m pytest -q             # deterministic reliability regressions
+python scripts/check_stack.py      # validate runtime dependencies and ports
+python -m pytest -q                # deterministic reliability regressions
+python scripts/analyze_metrics.py  # action success, repetition, parse failures, intention transitions
 ```

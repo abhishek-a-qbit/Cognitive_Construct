@@ -107,6 +107,38 @@ class ProceduralMemory:
         )
         self.conn.commit()
 
+    def reinforce_relevant(
+        self,
+        query_embedding: np.ndarray | None,
+        success: bool,
+        min_sim: float = 0.72,
+    ) -> Routine | None:
+        """Reinforce the closest matching routine after an action outcome.
+
+        Retrieval alone is not learning. This closes the loop: when an action
+        resembles a known routine trigger, its success or failure updates that
+        routine's future influence.
+        """
+        if query_embedding is None:
+            return None
+        rows = self.conn.execute("SELECT * FROM routines").fetchall()
+        best = None
+        best_sim = 0.0
+        for row in rows:
+            blob = row[2]
+            if not blob:
+                continue
+            emb = np.frombuffer(blob, dtype=np.float32)
+            denom = np.linalg.norm(query_embedding) * np.linalg.norm(emb)
+            sim = float(np.dot(query_embedding, emb) / denom) if denom else 0.0
+            if sim > best_sim:
+                best_sim = sim
+                best = row
+        if best is None or best_sim < min_sim:
+            return None
+        self.reinforce(best[0], success)
+        return Routine(best[0], best[1], best[3], best[4], best[5])
+
     def count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM routines").fetchone()[0]
 

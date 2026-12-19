@@ -487,7 +487,22 @@ A reliability pass hardened the plumbing beneath the cognitive core and started 
 | `mcrcon` was used but undeclared; embodied-world docs still said three minds | Requirements and README corrected |
 | Startup correctness depended on tacit knowledge | `scripts/check_stack.py` preflight checks dependencies, models, runtimes, services, and chat/world conflict |
 
-*Still open:* no CI yet; no schema validation layer for broadcasts/actions; memory retrieval remains O(N); semantic contradiction/supersession is not truly closed-loop; chat/world mutual exclusion is detected by the preflight but not enforced by a lock; multi-generation memory backups/export are still needed.
+*Still open:* no CI yet; no strict schema validation layer for broadcasts/actions; memory retrieval remains O(N); semantic contradiction/supersession is not truly closed-loop; chat/world mutual exclusion is detected by the preflight but not enforced by a lock; multi-generation memory backups/export are still needed.
+
+## 8.8 Executive continuity v1 (Dec 2026)
+
+The first architectural strengthening after the reliability pass targeted the largest open-loop weakness: behavior had no durable executive state. Implemented pieces:
+
+- **Programmatic attention gate** (`brain/attention.py`): pending world events no longer automatically become attention. Injury, whispers, direct address, ongoing conversation, action outcomes, and goal-relevant examination interrupt; low-priority weather/background events remain buffered for a later cycle instead of vanishing or hijacking the mind.
+- **Persistent intentions** (`brain/intentions.py`): each embodied mind can hold one active intention with goal, reason, next step, priority, attempts, successes, and failures. State persists in `mind_state.json`. Anti-thrash hysteresis prevents the workspace from casually replacing a commitment every cycle; clearly more important, stale, or repeatedly failing goals can still be replaced.
+- **Goal-directed cycles**: unresolved intentions with sufficient pressure can bring themselves back into consciousness before ordinary idle wandering. Drive deprivation is also injected as explicit inner pressure rather than appearing only as passive state text.
+- **Outcome feedback**: physical action results update intention attempt/failure counts, deterministically feed or erode competence, reinforce matching procedural routines, and repeated failure triggers System-2 deliberation. Action consequences therefore shape later cognition outside the LLM rather than being merely narrated by it.
+- **Cross-embodiment continuity**: base `Mind.save_state` preserves foreign embodiment fields, so chat-Ada cannot erase sandbox-Ada's bonds or intention when they sequentially share `data/mind_state.json`.
+- **Measurement**: the world now emits `sandbox_data/metrics.jsonl` (cycles, parse failures, latency, attention scores, actions, outcomes, intention transitions). `scripts/analyze_metrics.py` summarizes action success, repetition, cost, and per-mind differences.
+- **Visitor relationships**: human players are now genuine interlocutors; bonds can form with people beyond the original five-mind cast instead of emotionally treating visitors as noise.
+- **Regression coverage** expanded to 19 deterministic tests, still with no LLM calls.
+
+*Limits of v1:* attention candidates are still scored as a coarse event group rather than as fully separate percepts competing under the complete Megaplan weighting formula; intentions are one-deep rather than hierarchical plans; completion still depends heavily on workspace judgment; procedural outcome matching is approximate embedding similarity; chat cognition does not yet use the intention system.
 
 ## 9. Risks & Open Questions
 

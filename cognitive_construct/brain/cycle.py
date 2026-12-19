@@ -287,6 +287,17 @@ class Mind:
             "closeness": self.closeness,
             "thought_stream": self.thought_stream[-6:],
         }
+        # Preserve forward-compatible fields owned by other embodiments of the
+        # same person. In particular, chat-Ada must not erase sandbox-Ada's
+        # bonds or active intention when they share data/mind_state.json.
+        try:
+            existing = json.loads(self._state_path().read_text(encoding="utf-8"))
+            if isinstance(existing, dict):
+                for key, value in existing.items():
+                    if key not in data:
+                        data[key] = value
+        except Exception:
+            pass
         write_json_atomic(self._state_path(), data)
 
     # ---------- cognition ----------

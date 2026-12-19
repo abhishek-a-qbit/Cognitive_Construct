@@ -1,4 +1,4 @@
-"""Run the embodied world: three minds in Minecraft.
+"""Run the embodied world: five minds in Minecraft.
 
 Prerequisites (see README-world.md or the megaplan):
   1. Minecraft server running:  cd mc_server && java -jar server.jar nogui
@@ -12,6 +12,7 @@ A narrated feed of everything that happens is written to sandbox_data/world.log
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sys
 import time
@@ -138,6 +139,11 @@ async def main() -> None:
     DATA_ROOT.mkdir(exist_ok=True)
     log_path = DATA_ROOT / "world.log"
     log_file = open(log_path, "a", encoding="utf-8")
+    metrics_file = open(DATA_ROOT / "metrics.jsonl", "a", encoding="utf-8")
+
+    def metric(kind: str, **fields) -> None:
+        metrics_file.write(json.dumps({"ts": time.time(), "kind": kind, **fields}, ensure_ascii=True) + "\n")
+        metrics_file.flush()
 
     def observer(line: str) -> None:
         stamp = time.strftime("%H:%M:%S")
@@ -168,7 +174,7 @@ async def main() -> None:
         observer(f"{name} exists — {minds[name].total_cycles} cycles lived so far, "
                  f"{minds[name].memory.count()} memories")
 
-    sim = Simulation(bridge, minds, observer=observer)
+    sim = Simulation(bridge, minds, observer=observer, metrics=metric)
 
     observer("bodies entering the world…")
     await sim.awaken()
@@ -188,6 +194,7 @@ async def main() -> None:
             m.save_state()
         await bridge.close()
         log_file.close()
+        metrics_file.close()
 
 
 if __name__ == "__main__":

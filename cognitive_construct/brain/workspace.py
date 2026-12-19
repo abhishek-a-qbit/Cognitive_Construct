@@ -147,6 +147,7 @@ class Broadcast:
     expression: dict
     whiteboard: list | None = None
     action: dict | None = None
+    intention_update: dict = field(default_factory=dict)
     raw: str = ""
     parse_ok: bool = True
     latency: float = 0.0
@@ -260,6 +261,17 @@ def _coerce_broadcast(data: dict, raw: str, latency: float) -> Broadcast:
         "display": _text(ex.get("display"), 60) or "neutral",
     }
 
+    iu = _dict(data.get("intention_update"))
+    intention_update = {}
+    if iu:
+        intention_update = {
+            "type": _text(iu.get("type"), 20).lower() or "continue",
+            "goal": _text(iu.get("goal"), 240),
+            "step": _text(iu.get("step"), 240),
+            "reason": _text(iu.get("reason"), 300),
+            "priority": _num(iu.get("priority"), 0.5, 0.0, 1.0) if "priority" in iu else None,
+        }
+
     say = data.get("say")
     if say is not None:
         say = _text(say, 1200).strip() or None
@@ -274,6 +286,7 @@ def _coerce_broadcast(data: dict, raw: str, latency: float) -> Broadcast:
         expression=expression,
         whiteboard=data.get("whiteboard") if isinstance(data.get("whiteboard"), list) else None,
         action=data.get("action") if isinstance(data.get("action"), dict) else None,
+        intention_update=intention_update,
         raw=raw,
         parse_ok=True,
         latency=latency,

@@ -23,6 +23,10 @@
 - Quota: gemini free tier ~1000 req/day. Pacing tuned for this: IDLE_CADENCE ~10min, reactive faster for conversations (REACTIVE_DELAY 4-12s, SPEECH_REFRACTORY 90s).
 - think=true on qwen3:8b costs ~122s/cycle vs ~20s — selective depth via `simulation._deserves_depth`. think is silently dropped on gemini backend.
 - Events MUST be drained exactly once into `MindLife.pending_events` and consumed by the cycle they triggered. Peeking caused infinite re-perception loops; double-draining silently deleted speech/events.
+- Attention is now a real gate (`brain/attention.py`): low-priority events remain buffered instead of interrupting; direct address, whispers, injury, action outcomes, goal-relevant examination, and ongoing conversation can interrupt an active intention.
+- Embodied minds hold one persistent intention (`brain/intentions.py`) in `mind_state.json`. The manager has anti-thrash hysteresis: do not bypass it by rewriting goals directly in prompts. Action outcomes update attempts/failures, competence, and matching procedural routines.
+- Chat-Ada and sandbox-Ada share `data/mind_state.json`; `Mind.save_state` deliberately preserves foreign embodiment fields such as `bonds` and `intentions`. Do not remove that merge behavior.
+- Structured behavioral measurements go to `sandbox_data/metrics.jsonl`; summarize with `python scripts/analyze_metrics.py`.
 - Block placement scans nearby columns for valid surfaces; naive fixed-offset placement failed constantly.
 - Bots auto-re-embody on end/kick/timeout (body_service reembody) — a mind without a body feels it.
 - ollama warmup must NOT use keep_alive=-1 — it pinned 5.7GB in RAM permanently.
