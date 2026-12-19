@@ -219,6 +219,23 @@ def test_corrupt_primary_mind_state_falls_back_to_backup(tmp_path, monkeypatch):
     assert mind.narrative_self == "I have lived before."
 
 
+def test_load_state_does_not_apply_offline_drive_drift(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_PROVIDER", "ollama")
+    stale = time.time() - 16 * 3600
+    (tmp_path / "mind_state.json").write_text(json.dumps({
+        "drives": {
+            "levels": {"social": 0.4, "curiosity": 0.5, "competence": 0.6, "rest": 0.7},
+            "last_update": stale,
+        }
+    }), encoding="utf-8")
+    before_load = time.time()
+
+    mind = Mind(name="Ada", data_dir=tmp_path)
+
+    assert mind.drives.levels["rest"] == pytest.approx(0.7)
+    assert mind.drives.last_update >= before_load, "drives must not decay while the mind process is offline"
+
+
 def test_intention_manager_resists_goal_thrash_and_tracks_outcomes():
     manager = IntentionManager()
     assert manager.apply_update({
@@ -347,6 +364,29 @@ async def test_visitor_voice_can_be_interlocutor(monkeypatch):
     await sim._life_tick(life)
 
     assert mind.perceptions[0]["interlocutor"] == "Abhi"
+
+
+@pytest.mark.asyncio
+async def test_mind_link_sky_voice_interrupts_attention(monkeypatch):
+    monkeypatch.setattr(sim_mod, "MIN_CYCLE_GAP", 0.0)
+    monkeypatch.setattr(sim_mod, "REACTIVE_DELAY", (0.0, 0.0))
+
+    bridge = FakeBridge()
+    bridge.events["Ada"] = []
+    mind = FakeMind("Ada")
+    sim = Simulation(bridge, {"Ada": mind}, observer=lambda _: None)
+    life = sim.lives["Ada"]
+    life.last_cycle = 0.0
+    life.next_idle_at = time.time() + 9999
+    life.next_intention_at = time.time() + 9999
+    life.injections.append("Ada, what do you mean to do today?")
+
+    await sim._life_tick(life)
+
+    assert mind.perceptions, "a voice from the sky must not wait for an idle cycle"
+    assert "words arrive from the sky" in mind.perceptions[0]["perception"]
+    assert mind.perceptions[0]["interlocutor"] == "Abhishek"
+    assert mind.perceptions[0]["idle"] is False
 
 
 @pytest.mark.asyncio

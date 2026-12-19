@@ -258,6 +258,7 @@ class Mind:
         try:
             self.affect = AffectState.from_dict(data.get("affect", {}))
             self.drives = DriveState.from_dict(data.get("drives", {}))
+            self.drives.last_update = time.time()
             self.traits.update(data.get("traits", {}))
             self.narrative_self = data.get("narrative_self", "")
             self.prediction = data.get("prediction", "")

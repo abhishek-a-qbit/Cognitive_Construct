@@ -500,7 +500,7 @@ The first architectural strengthening after the reliability pass targeted the la
 - **Cross-embodiment continuity**: base `Mind.save_state` preserves foreign embodiment fields, so chat-Ada cannot erase sandbox-Ada's bonds or intention when they sequentially share `data/mind_state.json`.
 - **Measurement**: the world now emits `sandbox_data/metrics.jsonl` (cycles, parse failures, latency, attention scores, actions, outcomes, intention transitions). `scripts/analyze_metrics.py` summarizes action success, repetition, cost, and per-mind differences.
 - **Visitor relationships**: human players are now genuine interlocutors; bonds can form with people beyond the original five-mind cast instead of emotionally treating visitors as noise.
-- **Regression coverage** expanded to 19 deterministic tests, still with no LLM calls.
+- **Regression coverage** expanded to 21 deterministic tests, still with no LLM calls.
 
 *Limits of v1:* attention candidates are still scored as a coarse event group rather than as fully separate percepts competing under the complete Megaplan weighting formula; intentions are one-deep rather than hierarchical plans; completion still depends heavily on workspace judgment; procedural outcome matching is approximate embedding similarity; chat cognition does not yet use the intention system.
 

@@ -196,7 +196,7 @@ class Simulation:
             intention_active=intention_active,
             conversation_partner=life.last_speaker,
         )
-        salient = attention.interrupting or bool(life.action_results)
+        salient = attention.interrupting or bool(life.action_results) or bool(life.injections)
 
         # sleeping bodies do not think — sleep is for consolidation, done separately
         if life.asleep:

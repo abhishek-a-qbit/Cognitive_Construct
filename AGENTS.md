@@ -27,6 +27,8 @@
 - Embodied minds hold one persistent intention (`brain/intentions.py`) in `mind_state.json`. The manager has anti-thrash hysteresis: do not bypass it by rewriting goals directly in prompts. Action outcomes update attempts/failures, competence, and matching procedural routines.
 - Chat-Ada and sandbox-Ada share `data/mind_state.json`; `Mind.save_state` deliberately preserves foreign embodiment fields such as `bonds` and `intentions`. Do not remove that merge behavior.
 - Structured behavioral measurements go to `sandbox_data/metrics.jsonl`; summarize with `python scripts/analyze_metrics.py`.
+- Mind-link injections are not merely perception text: they must also count as attention/interruption. Losing that salience makes sky-voice input wait for idle cognition.
+- Drives must not decay while the mind process is offline; loading state resets the drive clock. Otherwise minds awaken artificially exhausted after real-world downtime.
 - Block placement scans nearby columns for valid surfaces; naive fixed-offset placement failed constantly.
 - Bots auto-re-embody on end/kick/timeout (body_service reembody) — a mind without a body feels it.
 - ollama warmup must NOT use keep_alive=-1 — it pinned 5.7GB in RAM permanently.
