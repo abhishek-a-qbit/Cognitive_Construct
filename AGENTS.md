@@ -8,7 +8,7 @@
 
 ## World stack startup order
 1. Minecraft server: `cd mc_server && java -jar server.jar nogui` (Java 21 portable in `vendor_bin/jdk/jdk-21.0.13.1+2/`, offline-mode, rcon port 25575 password `construct-local-only`)
-2. Body service: `cd body && node body_service.js` (Node 22 portable at `%LOCALAPPDATA%/Microsoft/WinGet/Packages/OpenJS.NodeJS.22_*/node-v22.23.4-win-x64` — not on PATH)
+2. Body service: `cd body && node run_body_service.js` (supervises/restarts `body_service.js`; Node 22 portable at `%LOCALAPPDATA%/Microsoft/WinGet/Packages/OpenJS.NodeJS.22_*/node-v22.23.4-win-x64` — not on PATH)
 3. `python scripts/run_world.py` — the five minds
 4. `python scripts/clock_driver.py 60` — day length control (minutes per mc day; `real` = matches wall clock; requires doDaylightCycle false)
 5. `python scripts/observer_server.py` — observer console at http://127.0.0.1:8767 (3D views, live feed incl. inner thoughts, sky-voice input)
@@ -32,6 +32,8 @@
 - Block placement scans nearby columns for valid surfaces; naive fixed-offset placement failed constantly.
 - Sleep actions must treat `bot.findBlock()` as a Block object, not a position, and re-fetch the bed before `bot.sleep()`; passing the wrong object produced null-name failures even when beds existed.
 - Bots auto-re-embody on end/kick/timeout (body_service reembody) — a mind without a body feels it.
+- Five mineflayer bodies in one Node process are memory-heavy. Server `view-distance`/`simulation-distance` are deliberately 6; do not casually raise them on a 16GB machine. Use `node run_body_service.js`, not the raw worker, so heap exhaustion restarts cleanly. `BODY_MEMORY_LIMIT_MB` defaults to 3000.
+- The Python body bridge reconnects automatically and clears stale digests on disconnect; the simulation embodiment watchdog then re-spawns missing bodies. Do not reintroduce one-shot websocket assumptions.
 - ollama warmup must NOT use keep_alive=-1 — it pinned 5.7GB in RAM permanently.
 - Villagers narrated as "simple folk — cannot speak or listen" (minds otherwise expect conversation).
 - Fear recalibrated out: doMobSpawning=false world; system prompt teaches "night is dark and quiet, not deadly".

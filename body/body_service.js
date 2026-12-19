@@ -27,6 +27,18 @@ const WS_PORT = parseInt(process.env.BODY_WS_PORT || '8765')
 const WS_HOST = process.env.BODY_WS_HOST || '127.0.0.1'
 const DIGEST_INTERVAL = 2500
 const VIEWER_BASE_PORT = process.env.VIEWER_BASE_PORT ? parseInt(process.env.VIEWER_BASE_PORT) : 3001
+const MEMORY_LIMIT_MB = parseInt(process.env.BODY_MEMORY_LIMIT_MB || '3000')
+
+setInterval(() => {
+  const heapMb = process.memoryUsage().heapUsed / (1024 * 1024)
+  if (heapMb > MEMORY_LIMIT_MB) {
+    console.error(`[body] memory limit reached (${Math.round(heapMb)}MB); yielding to supervisor restart`)
+    for (const body of bodies.values()) {
+      try { body.bot.quit() } catch {}
+    }
+    setTimeout(() => process.exit(42), 1000)
+  }
+}, 30000).unref()
 
 const wss = new WebSocketServer({ host: WS_HOST, port: WS_PORT })
 const souls = new Set()  // python-side connections
@@ -112,7 +124,7 @@ function spawnBody(name, options) {
       try {
         const { mineflayer: viewer } = require('prismarine-viewer')
         const port = VIEWER_BASE_PORT + body.viewerIndex
-        viewer(bot, { port, firstPerson: false, viewDistance: 8 })
+        viewer(bot, { port, firstPerson: false, viewDistance: 4 })
         console.log(`[body] ${name} viewable at http://127.0.0.1:${port}`)
       } catch (err) {
         console.log(`[body] viewer unavailable for ${name}:`, err.message)

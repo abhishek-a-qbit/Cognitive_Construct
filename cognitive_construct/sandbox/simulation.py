@@ -370,6 +370,7 @@ class Simulation:
         result = self.bridge.results.pop(cmd_id, None)
         self.bridge._result_events.pop(cmd_id, None)
         if result is None:
+            life.running_action = None
             return
         life.running_action = None
         result["action"] = action.get("type")
@@ -526,12 +527,41 @@ class Simulation:
         self._whisper_server = await asyncio.start_server(handle, host, port)
         log.info(f"mind-link listening on {host}:{port}")
 
+    # ---------- embodiment recovery ----------
+
+    async def embodiment_watchdog(self) -> None:
+        """Re-embody the cast when the body service dies and returns.
+
+        The bridge restores the websocket; this restores the bodies. Spawn is
+        idempotent in the body service, so a reconnect to an already-living
+        service is harmless.
+        """
+        was_connected = self.bridge.connected.is_set()
+        retry_missing_after = time.time() + 15
+        while self.running:
+            connected = self.bridge.connected.is_set()
+            if connected and not was_connected:
+                self.observe("(the bodies return — minds reaching back into flesh)")
+                await self.awaken()
+                retry_missing_after = time.time() + 15
+            elif connected and time.time() >= retry_missing_after:
+                missing = [name for name in self.minds if name not in self.bridge.digests]
+                for name in missing:
+                    try:
+                        await self.bridge.spawn(name)
+                    except Exception as e:
+                        log.warning(f"re-spawning {name} failed: {e}")
+                retry_missing_after = time.time() + 10
+            was_connected = connected
+            await asyncio.sleep(2)
+
     # ---------- main ----------
 
     async def run(self) -> None:
         self.running = True
         await self.start_whisper_server()
         asyncio.create_task(self.tail_server_chat())
+        asyncio.create_task(self.embodiment_watchdog())
         if not all(name in self.bridge.digests for name in self.minds):
             await self.awaken()
         self.observe(f"— the world hums; {len(self.minds)} minds are present —")

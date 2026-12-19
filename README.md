@@ -54,7 +54,7 @@ Setup (one time):
 1. Java 21+ and Node 22 required.
 2. `mc_server/`: download a vanilla 1.21.4 server.jar, accept eula, set
    `online-mode=false` + rcon (see scripts/run_world.py for the password it expects).
-3. `body/`: `npm install` then `node body_service.js` — the sensory/motor bridge.
+3. `body/`: `npm install` then `node run_body_service.js` — the supervised sensory/motor bridge.
 4. Start the minecraft server and body service, then: `python scripts/run_world.py`
 5. Optional: `python scripts/observer_server.py` for the observer console at
    http://127.0.0.1:8767.

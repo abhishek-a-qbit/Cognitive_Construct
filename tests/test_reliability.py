@@ -12,6 +12,7 @@ import time
 
 import numpy as np
 import pytest
+import websockets
 
 from cognitive_construct.brain.attention import assess_events
 from cognitive_construct.brain.cycle import Mind, write_json_atomic
@@ -22,6 +23,7 @@ from cognitive_construct.memory.episodic import EpisodicMemory
 from cognitive_construct.memory.procedural import ProceduralMemory
 from cognitive_construct.memory.semantic import SemanticMemory
 import cognitive_construct.sandbox.simulation as sim_mod
+from cognitive_construct.sandbox.bridge import BodyBridge
 from cognitive_construct.sandbox.mind import SandboxMind, SANDBOX_SYSTEM
 from cognitive_construct.sandbox.simulation import Simulation
 
@@ -615,3 +617,44 @@ def test_sandbox_backup_restores_bonds_and_active_intention(tmp_path, monkeypatc
     assert mind.bonds["Kael"] == pytest.approx(0.31)
     assert mind.intentions.active is not None
     assert mind.intentions.active.goal == "finish the shelter"
+
+
+@pytest.mark.asyncio
+async def test_bridge_reconnects_and_drops_stale_body_perception():
+    connections = []
+
+    async def handler(ws):
+        connections.append(ws)
+        await ws.send(json.dumps({"type": "digest", "bot": "Ada", "data": {"pos": {"x": 1}}}))
+        try:
+            await ws.wait_closed()
+        except Exception:
+            pass
+
+    server = await websockets.serve(handler, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    bridge = BodyBridge(f"ws://127.0.0.1:{port}")
+
+    async def wait_for(predicate, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return
+            await asyncio.sleep(0.05)
+        raise AssertionError("condition not reached")
+
+    try:
+        await bridge.connect()
+        await wait_for(lambda: "Ada" in bridge.digests)
+        assert bridge.digests["Ada"]["pos"]["x"] == 1
+
+        await connections[0].close()
+        await wait_for(lambda: not bridge.connected.is_set() and not bridge.digests)
+        await wait_for(lambda: len(connections) >= 2 and bridge.connected.is_set())
+        await wait_for(lambda: "Ada" in bridge.digests)
+
+        assert bridge.digests["Ada"]["pos"]["x"] == 1
+    finally:
+        await bridge.close()
+        server.close()
+        await server.wait_closed()
