@@ -504,6 +504,27 @@ The first architectural strengthening after the reliability pass targeted the la
 
 *Limits of v1:* attention candidates are still scored as a coarse event group rather than as fully separate percepts competing under the complete Megaplan weighting formula; intentions are one-deep rather than hierarchical plans; completion still depends heavily on workspace judgment; procedural outcome matching is approximate embedding similarity; chat cognition does not yet use the intention system.
 
+## 8.9 First live executive-continuity soak (Dec 2026)
+
+Two live measured windows established that the new executive layer is causally active, not merely prompt decoration.
+
+**Baseline window (~12 min):** 47 cycles, 25 action results, zero parse failures. All five minds adopted intentions after one sky-voice probe. The group converged on shelter construction; Renn independently gathered wood away from the village. Motor outcomes were mostly successful (`place` 7/8, `collect` 5/5, `wander` 7/7), but crafting was 0/2 and social chat dominated attention (only one idle cycle).
+
+**Second window (~27 min, after the bed/sleep body fix):** 115 cycles, 57 action results, zero parse failures. Six new intentions were adopted and two completed. Crafting became central: 10/24 succeeded versus 0/2 in baseline, with visible behavior progression from logs to planks, crafting tables, sticks, attempted pickaxes, stone/coal seeking, and food seeking. `examine` was used successfully 4/4. Mira socially transmitted the four-planks-square crafting insight; Kael later inferred the missing logs-to-planks intermediate step. Mira's hunger deprivation produced a new food-seeking intention without direct instruction.
+
+**Sleep milestone:** the body-service bed lookup bug was found because 11 consecutive sleep actions failed with a null-name error. After fixing block-object handling, Ada successfully slept, dreamed, consolidated memory, added four facts, and learned the first procedural routine. Renn's subsequent sleep failure (`the bed is occupied`) was legitimate world feedback rather than a crash.
+
+**Important exposed limits:**
+
+- Abstract goal completion is still unreliable: Renn initially marked "establish a base" complete after gathering materials but before establishing a base. A concrete goal ("create a crafting table") was completed appropriately, so specificity matters.
+- Motor success is not goal progress. The system needs verified completion criteria and progress/evidence fields rather than trusting narrative closure.
+- Crafting failures are mostly intermediate-ingredient/world-model failures, and narration sometimes overclaims success (planks were once narrated as if the table itself had been crafted).
+- Chat cascades dominate attention even more once group coordination begins. In the second window 97/115 cycles had chat as attention winner and none were idle; social coherence is strong, but private reflection and low-cost intention cycles are crowded out.
+- System-2 usage exploded in the second window (72/115 cycles), partly because sky-voice language, existential wording, intense emotion, and repeated failures kept retriggering depth. This is a major quota/cost risk.
+- Raw repeated-action metrics are too crude: repeated wandering or placing can be legitimate progress. Repetition must be judged against state change and goal progress.
+
+**Next architectural priority:** verified intention completion and goal-progress classification, followed by conversation-cost control and inventory/recipe-aware action preconditions.
+
 ## 9. Risks & Open Questions
 
 | Risk | Mitigation |
